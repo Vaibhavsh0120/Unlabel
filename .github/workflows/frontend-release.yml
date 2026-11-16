@@ -14,8 +14,13 @@ on:
       backend_url:
         description: Public HTTPS backend origin used by the connected client
         required: true
-        default: 'https://unlabel-api.vercel.app'
+        default: 'https://unlabel.duckdns.org'
         type: string
+      self_hosted_auth:
+        description: Use self-hosted sign-in only when the API confirms cutover readiness
+        required: true
+        default: true
+        type: boolean
       publish_release:
         description: Publish verified assets and update LiveContainer source (false keeps a draft)
         required: true
@@ -31,7 +36,8 @@ concurrency:
 
 env:
   SOURCE_REF: ${{ inputs.source_ref || github.sha }}
-  BACKEND_BASE_URL: ${{ inputs.backend_url || 'https://unlabel-api.vercel.app' }}
+  BACKEND_BASE_URL: ${{ inputs.backend_url || 'https://unlabel.duckdns.org' }}
+  UNLABEL_SELF_HOSTED_AUTH: ${{ inputs.self_hosted_auth == false && github.event_name == 'workflow_dispatch' && 'false' || 'true' }}
   PUBLISH_RELEASE: ${{ github.event_name == 'push' && 'true' || format('{0}', inputs.publish_release) }}
 
 defaults:
@@ -175,7 +181,7 @@ jobs:
           COMMIT_SHA: ${{ needs.checks.outputs.source_sha }}
         run: |
           flutter pub get --enforce-lockfile
-          flutter build apk --release --no-pub --build-name "$RELEASE_VERSION" --build-number "$BUILD_NUMBER" --dart-define="BACKEND_BASE_URL=$BACKEND_BASE_URL" --dart-define="COMMIT_SHA=$COMMIT_SHA" 2>&1 | tee android-build.log
+          flutter build apk --release --no-pub --build-name "$RELEASE_VERSION" --build-number "$BUILD_NUMBER" --dart-define="BACKEND_BASE_URL=$BACKEND_BASE_URL" --dart-define="UNLABEL_SELF_HOSTED_AUTH=$UNLABEL_SELF_HOSTED_AUTH" --dart-define="COMMIT_SHA=$COMMIT_SHA" 2>&1 | tee android-build.log
           APK_PATH='build/app/outputs/flutter-apk/app-release.apk'
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$APKSIGNER" verify --print-certs "$APK_PATH" > apk-signing.txt
@@ -236,7 +242,7 @@ jobs:
           COMMIT_SHA: ${{ needs.checks.outputs.source_sha }}
         run: |
           flutter pub get --enforce-lockfile
-          flutter build ios --release --no-pub --no-codesign --build-name "$RELEASE_VERSION" --build-number "$BUILD_NUMBER" --dart-define="BACKEND_BASE_URL=$BACKEND_BASE_URL" --dart-define="COMMIT_SHA=$COMMIT_SHA"
+          flutter build ios --release --no-pub --no-codesign --build-name "$RELEASE_VERSION" --build-number "$BUILD_NUMBER" --dart-define="BACKEND_BASE_URL=$BACKEND_BASE_URL" --dart-define="UNLABEL_SELF_HOSTED_AUTH=$UNLABEL_SELF_HOSTED_AUTH" --dart-define="COMMIT_SHA=$COMMIT_SHA"
           python3 ../scripts/release/package_ios.py --app build/ios/iphoneos/Runner.app --output "dist/unlabel-${RELEASE_VERSION}+${BUILD_NUMBER}-ios-unsigned.ipa" --version "$RELEASE_VERSION" --build-number "$BUILD_NUMBER"
           flutter --version --machine > dist/ios-toolchain.json
           python3 - <<'PY'
