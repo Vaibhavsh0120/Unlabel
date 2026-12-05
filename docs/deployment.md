@@ -21,6 +21,9 @@ Resource UUIDs are identifiers, not credentials.
 The Coolify API tracks `main` with `git_commit_sha=HEAD`. Check the resolved SHA
 in each deployment: pinning an older SHA makes redeploy reuse the old image even
 after source changes have been pushed. Rollbacks are separate deliberate actions.
+Rebuild the API and guest-cleanup images without cache when Debian releases fixes
+for their runtime packages. The Dockerfiles install security updates for zlib
+and PAM over the pinned Python base. Confirm installed versions on the new image.
 
 Browser access permits only the configured frontend origin. Keep `GET`, `POST`,
 `PUT` and `DELETE` in the API CORS method list: web password/profile updates use
