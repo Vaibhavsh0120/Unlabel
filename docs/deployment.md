@@ -120,3 +120,6 @@ checks pass, remove unused legacy Vercel backend resources, Firebase resources a
 stale configuration. Keep the frontend deployment, necessary OAuth credentials,
 source evidence and release assets. Review actual remaining dependencies before
 deleting shared provider resources or changing other Coolify projects.
+
+The pinned worker images install Debian security updates for zlib and PAM
+without changing their deployed application code.
