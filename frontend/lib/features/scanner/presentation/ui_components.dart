@@ -1,15 +1,15 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/widgets/brand_mark.dart';
 import '../../../core/widgets/glass_panel.dart';
 
+import 'depth_artwork.dart';
+
 /// Decorative artwork fits inside a reserved box, including its motion inset.
 /// It never owns a gesture or accessibility node and pauses while scrolling or
 /// outside the viewport.
-class CornerArtwork extends StatefulWidget {
+class CornerArtwork extends StatelessWidget {
   const CornerArtwork({
     required this.asset,
     this.height = 220,
@@ -23,127 +23,142 @@ class CornerArtwork extends StatefulWidget {
   final Alignment alignment;
   final bool animate;
   @override
-  State<CornerArtwork> createState() => _CornerArtworkState();
-}
-
-class _CornerArtworkState extends State<CornerArtwork>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController _motion = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 5),
-  );
-  ScrollPosition? _position;
-  bool _foreground = true;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final position = Scrollable.maybeOf(context)?.position;
-    if (position != _position) {
-      _position?.removeListener(_updateMotion);
-      _position?.isScrollingNotifier.removeListener(_updateMotion);
-      _position = position;
-      _position?.addListener(_updateMotion);
-      _position?.isScrollingNotifier.addListener(_updateMotion);
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _updateMotion());
-  }
-
-  @override
-  void didUpdateWidget(CornerArtwork oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _updateMotion());
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
-    _updateMotion();
-  }
-
-  void _updateMotion() {
-    if (!mounted) return;
-    final enabled =
-        widget.animate &&
-        _foreground &&
-        TickerMode.valuesOf(context).enabled &&
-        !MediaQuery.disableAnimationsOf(context);
-    if (!enabled) {
-      _motion.stop();
-      _motion.value = 0;
-      return;
-    }
-    if (_position?.isScrollingNotifier.value ?? false) {
-      // Keep the current pose while dragging or coasting. The notifier resumes
-      // motion at idle; offset updates need no viewport work during scrolling.
-      _motion.stop();
-      return;
-    }
-    final box = context.findRenderObject();
-    var visible = false;
-    if (box is RenderBox && box.hasSize && box.attached) {
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      visible = rect.overlaps(Offset.zero & MediaQuery.sizeOf(context));
-    }
-    if (visible && !_motion.isAnimating) {
-      _motion.repeat();
-    } else if (!visible) {
-      _motion.stop();
-      _motion.value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _position?.removeListener(_updateMotion);
-    _position?.isScrollingNotifier.removeListener(_updateMotion);
-    WidgetsBinding.instance.removeObserver(this);
-    _motion.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: IgnorePointer(
-      child: RepaintBoundary(
+  Widget build(BuildContext context) {
+    final illustration = Transform.scale(
+      scale: scale.clamp(.1, 1.0),
+      alignment: alignment,
+      child: Image.asset(
+        asset,
+        fit: BoxFit.contain,
+        width: double.infinity,
+        height: height,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => const SizedBox.expand(),
+      ),
+    );
+    return ExcludeSemantics(
+      child: IgnorePointer(
         child: SizedBox(
-          height: widget.height,
+          height: height,
           child: Padding(
             padding: const EdgeInsets.all(12),
-            child: AnimatedBuilder(
-              animation: _motion,
-              child: Image.asset(
-                widget.asset,
-                fit: BoxFit.contain,
-                width: double.infinity,
-                height: widget.height,
-                excludeFromSemantics: true,
-                errorBuilder: (_, _, _) => const SizedBox.expand(),
-              ),
-              builder: (_, child) {
-                final phase = math.sin(_motion.value * math.pi * 2);
-                return Transform.translate(
-                  offset: Offset(0, phase * 4),
-                  child: Transform.rotate(
-                    angle: phase * .018,
-                    alignment: widget.alignment,
-                    child: Transform.scale(
-                      scale: widget.scale.clamp(0.1, 1.0),
-                      alignment: widget.alignment,
-                      child: child,
-                    ),
-                  ),
-                );
-              },
-            ),
+            child: animate
+                ? DepthArtwork(
+                    scene: asset.endsWith('sugar-cubes.webp')
+                        ? ArtworkScene.sugar
+                        : asset.contains('/insights/')
+                        ? ArtworkScene.insight
+                        : ArtworkScene.library,
+                    child: illustration,
+                  )
+                : illustration,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Shows the original public image. Local session photos never use a URL.
+class ExpandableProductPhoto extends StatelessWidget {
+  const ExpandableProductPhoto({
+    required this.url,
+    required this.name,
+    required this.child,
+    super.key,
+  });
+  final String url, name;
+  final Widget child;
+
+  Future<void> _show(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (context) => Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 760),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 6, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close photo',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ColoredBox(
+                color: Colors.white,
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: InteractiveViewer(
+                    maxScale: 4,
+                    child: Image.network(
+                      url,
+                      fit: BoxFit.contain,
+                      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                      semanticLabel: name,
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Text(
+                          'Photo unavailable',
+                          style: TextStyle(color: Colors.black87),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Enlarge photo of $name',
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _show(context),
+      child: Stack(
+        children: [
+          child,
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xeef5fbf8),
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xffdcebe5)),
+              ),
+              child: const Padding(
+                padding: EdgeInsets.all(5),
+                child: Icon(
+                  Icons.zoom_in_rounded,
+                  size: 17,
+                  color: Color(0xff155b4b),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     ),
   );

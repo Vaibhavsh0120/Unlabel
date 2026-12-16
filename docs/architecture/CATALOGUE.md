@@ -1,7 +1,8 @@
 # Product catalogue: tracked source, verified SQLite
 
-Updated **15 October 2026** against the canonical component manifests. Both read-only catalogues are implemented: the preserved **24,641**
-supported OFF codes and **243** immutable researched-product observations.
+As of **16 December 2026**, the hosted service provides **24,641** supported
+Open Food Facts codes and **748** research observations, including the
+original **243**. See [the source register](../../data/catalogue/research-batches/india-december-2026.csv).
 The current API has **30 paths / 32 operations**. Search/results consume these
 qualified sources; no record becomes confirmed-label evidence automatically.
 Backend read-only hosted proof and latest frontend hosted proof remain separate.

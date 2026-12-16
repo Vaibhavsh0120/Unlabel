@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/brand_mark.dart';
+import 'depth_artwork.dart';
 import 'ui_components.dart';
 
 /// Guests can begin immediately; account sign-in is a separate optional action.
@@ -191,13 +192,16 @@ class _WelcomeHero extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Image.asset(
-    'assets/artwork/welcome-scan-package.webp',
-    key: const Key('welcome-package-artwork'),
-    width: size,
-    height: size,
-    fit: BoxFit.contain,
-    excludeFromSemantics: true,
+  Widget build(BuildContext context) => DepthArtwork(
+    scene: ArtworkScene.welcome,
+    child: Image.asset(
+      'assets/artwork/welcome-scan-package.webp',
+      key: const Key('welcome-package-artwork'),
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
+    ),
   );
 }
 

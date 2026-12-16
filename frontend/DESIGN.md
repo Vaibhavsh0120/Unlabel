@@ -358,3 +358,17 @@ Saved and History offer a local filter for lists of three or more reports.
 Use two columns when
 at least 800 px are available and 16 px text scales to 19 px or less. Otherwise
 use a single list. Keep the date and actions separate from the tappable identity.
+
+## Product photos and artwork motion
+
+Give packaging the full available width of a compact Compare card up to 188 px.
+Wider cards reserve up to 210 px. Use contain fitting for the entire pack and
+open the original sourced photo in a dismissible zoom viewer. The session
+photo of a local scan stays on the device.
+
+Welcome, Home, Compare, sugar cubes, library empty states and compact insight
+art use local perspective-projected leaves and highlights. The welcome beam
+tracks the printed barcode. Keep titles, input controls and navigation still.
+Motion settles within 4.2 seconds and can replay on pointer entry or a tap on
+interactive artwork. Respect reduced motion, accessible navigation, background
+state, scrolling and visibility. Home artwork settles before the next tip.

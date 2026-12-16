@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../core/models/comparison_product.dart';
 import '../../../core/network/unlabel_repository.dart';
 import '../../../core/storage/local_store.dart';
+import 'depth_artwork.dart';
+import 'report_presentation.dart';
 import 'ui_components.dart';
 import 'library_page.dart';
 
@@ -571,7 +573,10 @@ class _ComparePageState extends State<ComparePage> {
               for (var index = 0; index < 2; index++)
                 _productCard(
                   index,
-                  compact: !stack && constraints.maxWidth < 540,
+                  compact: !stack && constraints.maxWidth < 880,
+                  cardWidth: stack
+                      ? constraints.maxWidth
+                      : (constraints.maxWidth - 12) / 2,
                   alignFooter: !stack,
                 ),
             ];
@@ -794,6 +799,7 @@ class _ComparePageState extends State<ComparePage> {
     int index, {
     required bool compact,
     required bool alignFooter,
+    required double cardWidth,
   }) {
     final product = _products[index];
     final report = product?.report;
@@ -813,9 +819,16 @@ class _ComparePageState extends State<ComparePage> {
         : listing != null && widget.onOpenListing != null
         ? () => widget.onOpenListing!(listing)
         : null;
+    final imageUrl =
+        listing?.imageUrl ??
+        (report == null ? null : ReportImageDescriptor.fromReport(report)?.url);
     final dimension = product == null
         ? (compact ? 52.0 : 72.0)
-        : (compact ? 72.0 : 104.0);
+        : imageUrl == null
+        ? (compact ? 72.0 : 104.0)
+        : compact || !alignFooter
+        ? (cardWidth - (compact ? 28 : 44)).clamp(84.0, 188.0)
+        : (cardWidth * .36).clamp(150.0, 210.0);
     final metadata = [
       if (product?.brand != null &&
           !product!.name.toLowerCase().startsWith(product.brand!.toLowerCase()))
@@ -837,6 +850,16 @@ class _ComparePageState extends State<ComparePage> {
             height: 1.28,
           ),
         ),
+        if (product == null && _products[1 - index] != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Find by name or barcode',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
         if (metadata.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(
@@ -848,14 +871,15 @@ class _ComparePageState extends State<ComparePage> {
         ],
       ],
     );
-    final photo = report != null
+    final thumbnail = report != null
         ? StoredProductPhoto(report: report, size: dimension)
         : SizedBox.square(
             dimension: dimension,
             child: Center(
               child: listing?.imageUrl != null
                   ? Container(
-                      padding: const EdgeInsets.all(4),
+                      width: dimension,
+                      height: dimension,
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(14),
@@ -878,6 +902,13 @@ class _ComparePageState extends State<ComparePage> {
                       size: compact ? 38 : 48,
                     ),
             ),
+          );
+    final photo = imageUrl == null || product == null
+        ? thumbnail
+        : ExpandableProductPhoto(
+            name: product.name,
+            url: imageUrl,
+            child: thumbnail,
           );
     return Card(
       key: ValueKey('compare-product-$side'),
@@ -936,6 +967,7 @@ class _ComparePageState extends State<ComparePage> {
                   ),
               ],
             ),
+            if (product == null && alignFooter) const Spacer(),
             InkWell(
               key: ValueKey('compare-report-$side'),
               borderRadius: BorderRadius.circular(12),
@@ -1395,13 +1427,16 @@ class _CompareIntro extends StatelessWidget {
       final theme = Theme.of(context);
       final compact = area.maxWidth < 560;
       final large = MediaQuery.textScalerOf(context).scale(16) > 20;
-      final art = Image.asset(
-        'assets/artwork/compare-packets.webp',
-        width: compact
-            ? area.maxWidth * .38
-            : (area.maxWidth * .36).clamp(180, 320),
-        fit: BoxFit.contain,
-        excludeFromSemantics: true,
+      final art = DepthArtwork(
+        scene: ArtworkScene.compare,
+        child: Image.asset(
+          'assets/artwork/compare-packets.webp',
+          width: compact
+              ? area.maxWidth * .38
+              : (area.maxWidth * .36).clamp(180, 320),
+          fit: BoxFit.contain,
+          excludeFromSemantics: true,
+        ),
       );
       final title = Text(
         'Compare products',

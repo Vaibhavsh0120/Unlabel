@@ -489,11 +489,7 @@ class LibraryEmptyState extends StatelessWidget {
                     alignment: Alignment.center,
                     child: SizedBox(
                       width: 208,
-                      child: CornerArtwork(
-                        asset: asset,
-                        height: 180,
-                        animate: false,
-                      ),
+                      child: CornerArtwork(asset: asset, height: 180),
                     ),
                   ),
                   const SizedBox(height: 20),

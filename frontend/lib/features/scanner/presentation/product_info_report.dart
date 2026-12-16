@@ -913,7 +913,6 @@ class _SugarReality extends StatelessWidget {
           child: CornerArtwork(
             asset: 'assets/artwork/sugar-cubes.webp',
             height: wide ? 120 : 88,
-            animate: false,
           ),
         );
         final copy = Column(

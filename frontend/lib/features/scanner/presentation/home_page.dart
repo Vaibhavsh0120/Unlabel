@@ -14,6 +14,7 @@ import 'insights_page.dart';
 import 'app_shell.dart';
 import 'library_page.dart';
 import 'sources_page.dart';
+import 'depth_artwork.dart';
 import 'ui_components.dart';
 
 class HomePage extends StatefulWidget {
@@ -439,17 +440,20 @@ class _ScanHero extends StatelessWidget {
             ),
           ],
         );
-        final background = Image.asset(
-          desktop
-              ? 'assets/artwork/desktop-scan-hero.webp'
-              : dark
-              ? 'assets/artwork/scan-hero-dark.webp'
-              : 'assets/artwork/scan-hero-light.webp',
-          key: const Key('home-hero-background'),
-          fit: desktop ? BoxFit.cover : BoxFit.contain,
-          alignment: Alignment.centerRight,
-          excludeFromSemantics: true,
-          errorBuilder: (_, _, _) => const SizedBox.expand(),
+        final background = DepthArtwork(
+          scene: ArtworkScene.scan,
+          child: Image.asset(
+            desktop
+                ? 'assets/artwork/desktop-scan-hero.webp'
+                : dark
+                ? 'assets/artwork/scan-hero-dark.webp'
+                : 'assets/artwork/scan-hero-light.webp',
+            key: const Key('home-hero-background'),
+            fit: desktop ? BoxFit.cover : BoxFit.contain,
+            alignment: Alignment.centerRight,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => const SizedBox.expand(),
+          ),
         );
         return Container(
           key: const Key('home-scan-hero'),

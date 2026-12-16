@@ -1,5 +1,19 @@
 # Releases
 
+## December 2026 catalogue and comparison update
+
+Frontend 1.2.0 build 24 carries a report into Compare, searches both slots by
+name, brand or barcode, and shows a larger, zoomable pack image. Welcome,
+Home, Compare and supporting artwork use short, local motion sequences.
+Reduced motion keeps artwork still. The native workflow runs from the build
+increase. Verify publication separately from the web and API deployments.
+
+Backend 1.2.0 serves the expanded self-hosted research catalogue. The
+[public register](../data/catalogue/research-batches/india-december-2026.csv)
+lists 505 additions and links each pack to its evidence. The original
+research bundle and 24,641-code catalogue are preserved. The API schema
+and authentication settings are unchanged.
+
 ## Label Studio and feature update
 
 The current update redesigns product results with the approved forest/mint

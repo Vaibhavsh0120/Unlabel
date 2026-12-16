@@ -309,10 +309,14 @@ class ResultsIdentityCard extends StatelessWidget {
         ),
       ),
     );
-    final image = ClipRRect(
+    final thumbnail = ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: SizedBox.square(
-        dimension: compact ? 76 : 132,
+        dimension: photo == null && imageUrl == null
+            ? (compact ? 76 : 132)
+            : compact
+            ? (MediaQuery.sizeOf(context).width * .33).clamp(100.0, 158.0)
+            : 192,
         child: ColoredBox(
           color: const Color(0xfff4f8f6),
           child: photo != null
@@ -336,6 +340,9 @@ class ResultsIdentityCard extends StatelessWidget {
         ),
       ),
     );
+    final image = imageUrl != null && photo == null
+        ? ExpandableProductPhoto(name: name, url: imageUrl!, child: thumbnail)
+        : thumbnail;
     final barcodeLine = barcode == null
         ? null
         : Row(
@@ -417,7 +424,8 @@ class ResultsIdentityCard extends StatelessWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 final stack =
-                    constraints.maxWidth < 248 ||
+                    constraints.maxWidth <
+                        (photo != null || imageUrl != null ? 286 : 248) ||
                     MediaQuery.textScalerOf(context).scale(16) >= 28;
                 final identity = stack
                     ? Column(
