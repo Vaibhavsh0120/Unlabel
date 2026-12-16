@@ -19,3 +19,33 @@ source image descriptors. The 118 barcode matches were read back through the
 hosted barcode endpoint. All 200 details and image descriptors matched the
 published snapshot. Use [the current pointer](current.json) for the latest
 active research bundle. The original 243 records remain intact.
+
+Four subsequent batches added 305 distinct snacks, drinks, dairy products
+and pantry items commonly sold in Delhi NCR. All 305 include ingredients
+and a nutrition table. The combined additions cover 108 brands.
+
+| December 2026 verification | Count |
+| --- | ---: |
+| New listings, each with a checked image URL | 505 |
+| Barcode matches verified through the hosted lookup | 239 |
+| Searchable by name without a confirmed barcode | 266 |
+| With ingredients | 488 |
+| With nutrition tables | 481 |
+| With both | 464 |
+| Reported nutrient rows | 4,344 |
+| Contains declarations | 116 |
+| May contain declarations | 81 |
+| Active observations including the original 243 | 748 |
+| Active image descriptors including the original 120 | 625 |
+
+[Open the product register](india-december-2026.csv) for every new pack,
+its listing, barcode evidence when available, and the hosted detail link.
+Store the barcode column as text when importing the CSV in spreadsheets.
+
+All 505 detail responses matched the stored observation and image descriptor
+on publication. Names, pack sizes and declarations describe dated listings.
+Some URL slugs still show older sizes. Conflicting identifiers, store IDs,
+unreliable tables and values lacking units were excluded. A missing
+declaration means the source did not establish it. It never proves absence.
+Where an Open Food Facts India match provides barcode evidence, the
+[original source and licensing](../README.md) still apply.
