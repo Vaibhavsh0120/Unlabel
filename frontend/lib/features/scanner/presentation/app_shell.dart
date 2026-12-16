@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/layout/window_layout.dart';
 import '../../../core/models/comparison_product.dart';
 
 import 'desktop_navigation.dart';
@@ -59,9 +60,7 @@ class ShellContentRoute<T> extends MaterialPageRoute<T> {
     required BuildContext context,
     required super.builder,
     super.settings,
-  }) : _steady =
-           MediaQuery.sizeOf(context).width >= 1200 &&
-           MediaQuery.textScalerOf(context).scale(14) <= 21;
+  }) : _steady = WindowLayout.desktop(context);
 
   final bool _steady;
   @override
@@ -93,9 +92,7 @@ class ShellPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nav = navigation ?? AppShellScope.maybeOf(context);
-    final desktop =
-        MediaQuery.sizeOf(context).width >= 1200 &&
-        MediaQuery.textScalerOf(context).scale(14) <= 21;
+    final desktop = WindowLayout.desktop(context);
     if (!desktop || nav == null) {
       return Scaffold(
         appBar: AppBar(title: Text(title), actions: actions),

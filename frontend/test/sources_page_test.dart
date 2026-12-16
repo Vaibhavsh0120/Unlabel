@@ -108,7 +108,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      for (final width in [320.0, 390.0, 1440.0]) {
+      for (final width in [320.0, 390.0, 820.0, 1024.0, 1440.0]) {
         for (final brightness in Brightness.values) {
           for (final scale in [1.0, 2.0]) {
             tester.view.physicalSize = Size(width, 720);
@@ -120,7 +120,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.text('Limits'), findsOneWidget);
             final window = find.byKey(const Key('source-detail-window'));
-            if (width >= 720) {
+            if (width >= 960) {
               expect(window, findsOneWidget);
               expect(find.byType(BottomSheet), findsNothing);
               final bounds = tester.getRect(window);

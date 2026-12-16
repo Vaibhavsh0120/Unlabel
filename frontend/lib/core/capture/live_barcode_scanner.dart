@@ -23,7 +23,7 @@ class LiveBarcodeScanner extends ChangeNotifier {
             autoStart: false,
             facing: CameraFacing.back,
             detectionSpeed: DetectionSpeed.normal,
-            detectionTimeoutMs: 350,
+            detectionTimeoutMs: 200,
             formats: productFormats,
             cameraResolution: const Size(1920, 1080),
             autoZoom: true,
@@ -45,11 +45,14 @@ class LiveBarcodeScanner extends ChangeNotifier {
   bool _wanted = false, _disposed = false, _busy = false;
   int _revision = 0;
   int _photoGeneration = 0;
-  String? _error, _acceptedCode;
+  String? _error;
   double _zoomOrigin = 0;
   double? _nextZoom;
   Future<void>? _zoomOperation;
 
+  /// Every valid live read, including repeats. Points are normalized to the
+  /// visible preview, or empty if the decoder supplied no usable geometry.
+  /// The SDK sends no event when a barcode leaves the frame.
   Stream<BarcodeDetection> get detections => _detections.stream;
   bool get ready => !_disposed && _wanted && _controller.value.isRunning;
   bool get busy => _busy || _controller.value.isStarting;
@@ -99,12 +102,7 @@ class LiveBarcodeScanner extends ChangeNotifier {
     );
     final state = _controller.value;
     // Match the SDK's texture orientation used for its visible scan window.
-    final source = switch (state.deviceOrientation) {
-      DeviceOrientation.landscapeLeft ||
-      DeviceOrientation.landscapeRight => state.size.flipped,
-      DeviceOrientation.portraitUp ||
-      DeviceOrientation.portraitDown => state.size,
-    };
+    final source = _previewSize(state.size, state.deviceOrientation);
     if (!source.isEmpty) {
       final visible = cameraVisibleRect(
         source,
@@ -139,7 +137,6 @@ class LiveBarcodeScanner extends ChangeNotifier {
     _wanted = true;
     _busy = true;
     _error = null;
-    _acceptedCode = null;
     final revision = ++_revision;
     _notify();
     final operation = _serialize(() async {
@@ -289,17 +286,27 @@ class LiveBarcodeScanner extends ChangeNotifier {
         controller: _controller,
         fit: BoxFit.cover,
         scanWindow: (Offset.zero & constraints.biggest).deflate(24),
-        scanWindowUpdateThreshold: 2,
         useAppLifecycleState: false,
         // Focus is handled in preview coordinates above; the SDK uses screen
         // coordinates on native and throws on web. Web keeps continuous focus.
         tapToFocus: false,
         onDetect: (capture) {
-          if (!ready || _acceptedCode != null) return;
-          final detection = productBarcodeDetection(capture);
-          if (detection == null) return;
-          _acceptedCode = detection.code;
-          _detections.add(detection);
+          if (!ready || !context.mounted) return;
+          // MobileScanner subscribes once. Read the live dimensions here
+          // rather than capturing the initial layout across a resize.
+          final state = _controller.value;
+          final detection = previewBarcodeDetection(
+            capture,
+            context.size ?? Size.zero,
+            orientation: state.deviceOrientation,
+            // Web and Apple already mirror their front-camera corner data.
+            // Android's ML Kit supplies unmirrored analysis coordinates.
+            mirrorX:
+                !kIsWeb &&
+                defaultTargetPlatform == TargetPlatform.android &&
+                state.cameraDirection == CameraFacing.front,
+          );
+          if (detection != null) _detections.add(detection);
         },
         onDetectError: (error, _) {
           if (_disposed) return;
@@ -362,26 +369,92 @@ class LiveBarcodeScanner extends ChangeNotifier {
   }
 }
 
+/// The SDK's dimensions are portrait-based but its corners are already upright.
+Size _previewSize(Size size, DeviceOrientation orientation) =>
+    switch (orientation) {
+      DeviceOrientation.landscapeLeft ||
+      DeviceOrientation.landscapeRight => size.flipped,
+      DeviceOrientation.portraitUp || DeviceOrientation.portraitDown => size,
+    };
+
+/// Project a live frame through the same centered cover crop as the preview.
+/// Prefer the code nearest its center, independently of SDK result ordering.
+BarcodeDetection? previewBarcodeDetection(
+  BarcodeCapture capture,
+  Size viewport, {
+  DeviceOrientation orientation = DeviceOrientation.portraitUp,
+  bool mirrorX = false,
+}) {
+  if (!viewport.isFinite || viewport.isEmpty) return null;
+  final source = _previewSize(capture.size, orientation);
+  final visible = !source.isFinite || source.isEmpty
+      ? null
+      : cameraVisibleRect(
+          source,
+          viewport,
+          previewAspectRatio: source.aspectRatio,
+        );
+  BarcodeDetection? best;
+  var bestDistance = double.infinity;
+  for (final barcode in capture.barcodes) {
+    final code = _productCode(barcode);
+    if (code == null) continue;
+    final corners = barcode.corners;
+    var distance = double.infinity;
+    var points = const <Offset>[];
+    if (visible != null &&
+        corners.length >= 2 &&
+        corners.every((p) => p.isFinite)) {
+      var bounds = Rect.fromPoints(corners.first, corners.last);
+      for (final corner in corners) {
+        bounds = bounds.expandToInclude(Rect.fromPoints(corner, corner));
+      }
+      if (!visible.overlaps(bounds)) continue;
+      distance = (bounds.center - visible.center).distanceSquared;
+      points = List.unmodifiable(
+        corners.map((point) {
+          final x = (point.dx - visible.left) / visible.width;
+          final y = (point.dy - visible.top) / visible.height;
+          return Offset((mirrorX ? 1 - x : x).clamp(0, 1), y.clamp(0, 1));
+        }),
+      );
+    }
+    if (best == null ||
+        distance < bestDistance ||
+        (distance == bestDistance && code.compareTo(best.code) < 0)) {
+      best = BarcodeDetection(code, points);
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
 /// Keep only food-product symbologies and reject partial/invalid SDK values.
+String? _productCode(Barcode barcode) {
+  if (!LiveBarcodeScanner.productFormats.contains(barcode.format)) return null;
+  var code = barcode.rawValue?.trim();
+  if (code == null) return null;
+  if (barcode.format == BarcodeFormat.upcE && code.length == 8) {
+    final middle = code.substring(1, 7);
+    final last = middle[5];
+    final expanded = switch (last) {
+      '0' ||
+      '1' ||
+      '2' => '${middle.substring(0, 2)}${last}0000${middle.substring(2, 5)}',
+      '3' => '${middle.substring(0, 3)}00000${middle.substring(3, 5)}',
+      '4' => '${middle.substring(0, 4)}00000${middle[4]}',
+      _ => '${middle.substring(0, 5)}0000$last',
+    };
+    code = '${code[0]}$expanded${code[7]}';
+  }
+  return validProductBarcode(code) ? code : null;
+}
+
+/// Still images retain their own uncropped normalized coordinate space.
 BarcodeDetection? productBarcodeDetection(BarcodeCapture capture) {
   for (final barcode in capture.barcodes) {
-    if (!LiveBarcodeScanner.productFormats.contains(barcode.format)) continue;
-    var code = barcode.rawValue?.trim();
+    final code = _productCode(barcode);
     if (code == null) continue;
-    if (barcode.format == BarcodeFormat.upcE && code.length == 8) {
-      final middle = code.substring(1, 7);
-      final last = middle[5];
-      final expanded = switch (last) {
-        '0' ||
-        '1' ||
-        '2' => '${middle.substring(0, 2)}${last}0000${middle.substring(2, 5)}',
-        '3' => '${middle.substring(0, 3)}00000${middle.substring(3, 5)}',
-        '4' => '${middle.substring(0, 4)}00000${middle[4]}',
-        _ => '${middle.substring(0, 5)}0000$last',
-      };
-      code = '${code[0]}$expanded${code[7]}';
-    }
-    if (!validProductBarcode(code)) continue;
     final size = capture.size;
     final points = size.isEmpty
         ? const <Offset>[]

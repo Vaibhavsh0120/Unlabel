@@ -13,6 +13,7 @@ import '../../../core/capture/live_barcode_scanner.dart';
 import '../../../core/models/extracted_label.dart';
 import '../../../core/models/app_failure.dart';
 import '../../../core/interaction/ui_feedback.dart';
+import '../../../core/layout/window_layout.dart';
 import 'ui_components.dart';
 import 'scan_processing_overlay.dart';
 
@@ -38,7 +39,7 @@ class ScanLandingPage extends StatefulWidget {
 }
 
 class _ScanLandingPageState extends State<ScanLandingPage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late final LiveCamera _camera = widget.camera ?? LiveCamera();
   final _photos = <int, Uint8List>{};
   final _sizes = <int, Size>{};
@@ -57,6 +58,25 @@ class _ScanLandingPageState extends State<ScanLandingPage>
   StreamSubscription<BarcodeDetection>? _barcodeSubscription;
   bool _takingBarcodePhoto = false;
   String? _detectedBarcode;
+  String? _photoBarcode;
+  BarcodeDetection? _tracking;
+  Offset? _lastFocus;
+  Timer? _lostBarcode;
+  Duration _lastRead = Duration.zero;
+  static const _holdDuration = Duration(milliseconds: 2500);
+  // The decoder samples roughly every 200 ms. Tolerate a few missed reads
+  // from autofocus without letting a single sighting initiate a lookup.
+  static const _maxGap = Duration(milliseconds: 800);
+  Timer? _autoSearch;
+  late final _holdProgress = AnimationController(
+    vsync: this,
+    duration: _holdDuration,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  bool _visible = true;
+  String? get _selection =>
+      _mode == 2 ? _tracking?.code ?? _photoBarcode : null;
+
   int _cameraSyncRevision = 0;
   bool get _usesBarcodeSdk =>
       widget.barcodeScanner != null ||
@@ -75,40 +95,135 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     await _camera.stop();
   }
 
-  Future<void> _barcodeDetected(BarcodeDetection detection) async {
+  void _clearHold() {
+    _lostBarcode?.cancel();
+    _lostBarcode = null;
+    _autoSearch?.cancel();
+    _autoSearch = null;
+    _lastRead = Duration.zero;
+    if (_tracking != null) _holdProgress.reset();
+    _tracking = null;
+    _lastFocus = null;
+  }
+
+  void _resetScan() {
+    _clearHold();
+    _mode = 2;
+    _detectedBarcode = null;
+    _photoBarcode = null;
+    _result = null;
+    _photoError = null;
+    _photos.clear();
+    _sizes.clear();
+  }
+
+  void _barcodeDetected(BarcodeDetection detection) {
     if (!mounted ||
+        !_visible ||
         !_foreground ||
         _blocked ||
-        _mode != 2 ||
-        _detectedBarcode != null) {
+        !_barcodeMode ||
+        !_barcodeScanner.ready ||
+        _photos.containsKey(2)) {
+      return;
+    }
+    final changed = _tracking?.code != detection.code;
+    if (changed) {
+      _clearHold();
+      _holdProgress.forward(from: 0);
+      // Keep the submission deadline independent of frame timing and
+      // accessibility animation settings. Require a recent positive frame.
+      _autoSearch = Timer(_holdDuration, () {
+        if (_holdDuration - _lastRead <= const Duration(milliseconds: 300)) {
+          unawaited(_searchBarcode());
+        }
+      });
+    } else if (_autoSearch?.isActive == false) {
+      unawaited(_searchBarcode());
+      return;
+    }
+    _lostBarcode?.cancel();
+    _lastRead = _holdProgress.lastElapsedDuration ?? Duration.zero;
+    _lostBarcode = Timer(_maxGap, () {
+      if (mounted) setState(_clearHold);
+    });
+    if (!changed && listEquals(_tracking?.points, detection.points)) return;
+    setState(() {
+      _tracking = detection;
+      _photoError = null;
+    });
+    final bounds = _barcodeBounds(detection.points, _previewSize);
+    if (bounds != null) {
+      final focus = bounds.center;
+      if (_lastFocus == null ||
+          (focus - _lastFocus!).distance > _previewSize.shortestSide * .12) {
+        _lastFocus = focus;
+        unawaited(_barcodeScanner.focusAt(focus, _previewSize));
+      }
+    }
+  }
+
+  Future<void> _searchBarcode() async {
+    final code = _selection;
+    if (!mounted || _blocked || !_visible || !_foreground || code == null) {
+      return;
+    }
+    if (_tracking != null && !_barcodeScanner.ready) {
+      setState(_clearHold);
       return;
     }
     final revision = ++_photoRevision;
     setState(() {
+      _clearHold();
       _reading = true;
-      _detectedBarcode = detection.code;
+      _detectedBarcode = code;
       _photoError = null;
     });
-    await _stopCameras();
+    String? error;
     try {
-      final result = await _reader.lookupBarcode(detection.code);
-      if (!mounted || revision != _photoRevision) return;
-      setState(() => _result = result);
-      if (!_foreground) return;
+      await _stopCameras();
+      if (!mounted || revision != _photoRevision || !_foreground || !_visible) {
+        return;
+      }
+      final result = await _reader.lookupBarcode(code);
+      if (!mounted || revision != _photoRevision || !_foreground || !_visible) {
+        return;
+      }
       _routeOpen = true;
       await widget.onResult(result, null);
       unawaited(UiFeedback.confirmed());
     } catch (_) {
-      if (mounted && revision == _photoRevision) {
-        setState(() => _photoError = 'Could not open this product. Try again.');
-      }
+      error = 'Could not open this product. Try again.';
     } finally {
       _routeOpen = false;
       if (mounted && revision == _photoRevision) {
-        setState(() => _reading = false);
+        setState(() {
+          _resetScan();
+          _reading = false;
+          _photoError = error;
+        });
         unawaited(_syncCamera());
       }
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible =
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false;
+    if (_visible == visible) return;
+    _visible = visible;
+    if (!visible) _clearHold();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_routeOpen) unawaited(_syncCamera());
+    });
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (_tracking != null) setState(_clearHold);
   }
 
   @override
@@ -168,13 +283,17 @@ class _ScanLandingPageState extends State<ScanLandingPage>
   }
 
   void _cameraChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (_tracking != null && !_barcodeScanner.ready) _clearHold();
+    });
   }
 
   Future<void> _syncCamera() async {
     if (!mounted) return;
     final revision = ++_cameraSyncRevision;
     if (_foreground &&
+        _visible &&
         !_routeOpen &&
         !_working &&
         !_reading &&
@@ -198,7 +317,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-
+    if (!_foreground) setState(_clearHold);
     unawaited(_syncCamera());
   }
 
@@ -211,6 +330,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     if (!mounted) return;
     try {
       await open();
+      if (mounted) setState(_resetScan);
     } on AppFailure catch (error) {
       if (mounted) setState(() => _photoError = error.userMessage);
     } catch (_) {
@@ -229,6 +349,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     final mode = _mode;
     final viewport = _previewSize;
     setState(() {
+      _clearHold();
       _working = true;
       _photoError = null;
     });
@@ -277,6 +398,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     final revision = ++_photoRevision;
     final mode = _mode;
     setState(() {
+      _clearHold();
       _working = true;
       _photoError = null;
     });
@@ -353,6 +475,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
 
     setState(() {
       _reading = true;
+      if (_mode == 2) _photoBarcode = null;
       _result = null;
       _photoError = null;
     });
@@ -367,9 +490,14 @@ class _ScanLandingPageState extends State<ScanLandingPage>
       if (_usesBarcodeSdk && _mode == 2) {
         final detection = await _barcodeScanner.analyzeBytes(_photos[2]!);
         if (!mounted || revision != _photoRevision) return;
+        _photoBarcode = detection?.code;
         result = detection == null
             ? const AutomaticScanResult()
-            : await _reader.lookupBarcode(detection.code);
+            : AutomaticScanResult(
+                barcode: detection.code,
+                barcodePoints: detection.points,
+                barcodeSlot: 2,
+              );
       } else {
         result = await _reader.read(
           Map.unmodifiable(_photos),
@@ -383,18 +511,6 @@ class _ScanLandingPageState extends State<ScanLandingPage>
           _photoError = 'No readable product information yet. Keep the label in focus, avoid glare, or choose a clearer photo.';
         }
       });
-      if (_foreground &&
-          _mode == 2 &&
-          (result.barcode != null ||
-              result.report != null ||
-              result.candidates.isNotEmpty)) {
-        _routeOpen = true;
-        try {
-          await widget.onResult(result, _photos[0]);
-        } finally {
-          _routeOpen = false;
-        }
-      }
     } catch (_) {
       if (mounted && revision == _photoRevision) {
         setState(
@@ -449,6 +565,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     _photoRevision++;
 
     setState(() {
+      _clearHold();
       _mode = mode;
       _detectedBarcode = null;
       _result = null;
@@ -460,6 +577,8 @@ class _ScanLandingPageState extends State<ScanLandingPage>
 
   @override
   void dispose() {
+    _clearHold();
+    _holdProgress.dispose();
     unawaited(_barcodeSubscription?.cancel());
     _barcodeScanner.removeListener(_cameraChanged);
     _barcodeScanner.dispose();
@@ -476,10 +595,14 @@ class _ScanLandingPageState extends State<ScanLandingPage>
 
   bool get _blocked => _working || _reading || _routeOpen;
 
-  String get _primaryLabel => _reading
+  String get _primaryLabel => _detectedBarcode != null
+      ? 'Finding product…'
+      : _reading
       ? 'Reading photo…'
       : _working
       ? 'Working…'
+      : _selection != null
+      ? 'Search'
       : _result?.useful == true
       ? 'View results'
       : _photos[_mode] != null
@@ -488,6 +611,8 @@ class _ScanLandingPageState extends State<ScanLandingPage>
 
   VoidCallback? get _primaryAction => _blocked
       ? null
+      : _selection != null
+      ? _searchBarcode
       : _result?.useful == true
       ? () => _route(() => widget.onResult(_result!, _photos[0]))
       : _photos[_mode] != null
@@ -499,7 +624,10 @@ class _ScanLandingPageState extends State<ScanLandingPage>
   Future<void> _cameraControl(Future<void> Function() action) async {
     if (_blocked) return;
 
-    setState(() => _photoError = null);
+    setState(() {
+      _clearHold();
+      _photoError = null;
+    });
     try {
       if (!mounted) return;
       await action();
@@ -521,92 +649,95 @@ class _ScanLandingPageState extends State<ScanLandingPage>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final large = MediaQuery.textScalerOf(context).scale(14) > 21;
+    final desktop = WindowLayout.desktop(context);
     return Scaffold(
       backgroundColor: scheme.surface,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final desktop =
-                constraints.maxWidth >= 800 ||
-                (constraints.maxWidth >= 650 && constraints.maxHeight < 500);
+            final width = constraints.maxWidth;
+            final short = constraints.maxHeight < 500;
+            // A landscape tablet can have less room here than a portrait
+            // tablet because navigation occupies part of the window.
+            final split =
+                (desktop && width >= 720) || (!large && short && width >= 650);
+            if (!split) {
+              return _stackedScanner(constraints, large: large);
+            }
+            final compact = width < 900 || short;
+            final inset = compact ? 16.0 : 24.0;
             return Padding(
-              padding: EdgeInsets.fromLTRB(
-                desktop ? 24 : 0,
-                desktop ? 16 : 0,
-                desktop ? 24 : 0,
-                12,
-              ),
-              child: desktop
-                  ? DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerLowest.withValues(
-                          alpha: .9,
-                        ),
-                        borderRadius: BorderRadius.circular(28),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.all(
-                          constraints.maxHeight < 500 ? 16 : 28,
-                        ),
-                        child: Column(
+              padding: EdgeInsets.fromLTRB(inset, 16, inset, 12),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerLowest.withValues(alpha: .9),
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(compact ? 16 : 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _header(desktop: true, compact: short),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _header(
-                              desktop: true,
-                              compact: constraints.maxHeight < 500,
-                            ),
-                            const SizedBox(height: 12),
+                            Expanded(flex: compact ? 11 : 7, child: _preview()),
+                            SizedBox(width: compact ? 16 : 28),
                             Expanded(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(flex: 7, child: _preview()),
-                                  const SizedBox(width: 28),
-                                  Expanded(
-                                    flex: 5,
-                                    child: Center(
-                                      child: SingleChildScrollView(
-                                        child: _controls(
-                                          desktop: true,
-                                          large: large,
-                                        ),
-                                      ),
-                                    ),
+                              flex: compact ? 9 : 5,
+                              child: Center(
+                                child: SingleChildScrollView(
+                                  child: _controls(
+                                    desktop: true,
+                                    large: large,
+                                    compact: compact,
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                    )
-                  : large || constraints.maxHeight < 460
-                  ? SingleChildScrollView(
-                      child: Column(
-                        children: [
-                          _header(desktop: false),
-                          SizedBox(height: 300, child: _mobilePreview()),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                            child: _controls(desktop: false, large: large),
-                          ),
-                        ],
-                      ),
-                    )
-                  : Column(
-                      children: [
-                        _header(
-                          desktop: false,
-                          compact: constraints.maxHeight < 620,
-                        ),
-                        Expanded(child: _mobilePreview()),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                          child: _controls(desktop: false, large: false),
-                        ),
-                      ],
-                    ),
+                    ],
+                  ),
+                ),
+              ),
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _stackedScanner(BoxConstraints constraints, {required bool large}) {
+    final height = constraints.maxHeight;
+    final scroll = large || height < 460;
+    final inset = (constraints.maxWidth * .05).clamp(16.0, 36.0);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(desktop: false, compact: height < 620),
+        if (scroll)
+          SizedBox(
+            height: (height * .48).clamp(300.0, 620.0),
+            child: _preview(),
+          )
+        else
+          Expanded(child: _preview()),
+        SizedBox(height: constraints.maxWidth >= 600 ? 20 : 12),
+        _controls(desktop: false, large: large),
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: scroll ? SingleChildScrollView(child: content) : content,
         ),
       ),
     );
@@ -651,16 +782,11 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     );
   }
 
-  Widget _mobilePreview() => LayoutBuilder(
-    builder: (context, constraints) => Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: (constraints.maxWidth * .05).clamp(16, 40),
-      ),
-      child: _preview(),
-    ),
-  );
-
-  Widget _controls({required bool desktop, required bool large}) {
+  Widget _controls({
+    required bool desktop,
+    required bool large,
+    bool compact = false,
+  }) {
     final theme = Theme.of(context);
     final hasPhoto = _photos[_mode] != null;
     return Column(
@@ -686,6 +812,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
                       'document-text',
                       desktop,
                       large,
+                      compact,
                     ),
                   ),
                   const SizedBox(width: 2),
@@ -696,11 +823,19 @@ class _ScanLandingPageState extends State<ScanLandingPage>
                       'document-text',
                       desktop,
                       large,
+                      compact,
                     ),
                   ),
                   const SizedBox(width: 2),
                   Expanded(
-                    child: _modeCard(2, 'Barcode', 'barcode', desktop, large),
+                    child: _modeCard(
+                      2,
+                      'Barcode',
+                      'barcode',
+                      desktop,
+                      large,
+                      compact,
+                    ),
                   ),
                 ],
               ),
@@ -721,6 +856,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
           onPressed: _primaryAction,
           style: FilledButton.styleFrom(
             minimumSize: Size.fromHeight(desktop ? 64 : 52),
+            backgroundBuilder: _tracking == null ? null : _searchProgress,
             backgroundColor: theme.brightness == Brightness.dark
                 ? const Color(0xff00e8c1)
                 : theme.colorScheme.primary,
@@ -730,7 +866,11 @@ class _ScanLandingPageState extends State<ScanLandingPage>
             shape: const StadiumBorder(),
           ),
           icon: Icon(
-            hasPhoto ? Icons.fact_check_outlined : Icons.camera_alt_outlined,
+            _selection != null || _detectedBarcode != null
+                ? Icons.search_rounded
+                : hasPhoto
+                ? Icons.fact_check_outlined
+                : Icons.camera_alt_outlined,
           ),
           label: Text(_primaryLabel, textAlign: TextAlign.center),
         ),
@@ -772,6 +912,33 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     );
   }
 
+  Widget _searchProgress(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) => AnimatedBuilder(
+    animation: _holdProgress,
+    child: child,
+    builder: (context, content) => Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: FractionallySizedBox(
+            key: const Key('barcode-hold-progress'),
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: _holdProgress.value,
+            child: ColoredBox(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0x25000000)
+                  : const Color(0x38ffffff),
+            ),
+          ),
+        ),
+        ?content,
+      ],
+    ),
+  );
+
   bool get _canToggleTorch =>
       _barcodeMode ? _barcodeScanner.canToggleTorch : _camera.canToggleTorch;
   bool get _canSwitchCamera =>
@@ -804,6 +971,10 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     return LayoutBuilder(
       builder: (context, constraints) {
         _previewSize = constraints.biggest;
+        final focus = _barcodeBounds(
+          _tracking?.points ?? const [],
+          _previewSize,
+        );
         return ClipRRect(
           borderRadius: BorderRadius.circular(28),
           child: Container(
@@ -867,16 +1038,37 @@ class _ScanLandingPageState extends State<ScanLandingPage>
                     ),
                   ),
                 if (_previewReady && photo == null) ...[
-                  const Center(
-                    child: IgnorePointer(
-                      child: SizedBox.square(
-                        dimension: 36,
-                        child: CustomPaint(
-                          painter: _ScanFramePainter(Color(0xffa5b7b1)),
+                  if (focus != null)
+                    AnimatedPositioned.fromRect(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 110),
+                      rect: focus,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          key: const Key('barcode-focus'),
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: const Color(0xff32f1c5),
+                              width: 2.5,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                            color: const Color(0x1a32f1c5),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (_tracking == null)
+                    const Center(
+                      child: IgnorePointer(
+                        child: SizedBox.square(
+                          dimension: 36,
+                          child: CustomPaint(
+                            painter: _ScanFramePainter(Color(0xffa5b7b1)),
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   Positioned(
                     top: 12,
                     right: 12,
@@ -924,6 +1116,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
                               _photoRevision++;
                               _reader.cancel();
                               setState(() {
+                                if (_mode == 2) _photoBarcode = null;
                                 _photos.remove(_mode);
                                 _sizes.remove(_mode);
                                 _result = null;
@@ -934,21 +1127,34 @@ class _ScanLandingPageState extends State<ScanLandingPage>
                       label: const Text('Retake'),
                     ),
                   ),
-                if (_previewReady && photo == null)
+                if ((_previewReady && photo == null) ||
+                    (photo != null && _selection != null))
                   Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 16,
-                    child: Text(
-                      _mode == 2
-                          ? 'Hold steady. Pinch to zoom; keep the barcode in focus.'
-                          : _mode == 0
-                          ? 'Keep the front label in the frame'
-                          : 'Keep nutrition and ingredients in the frame',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: Colors.white,
-                        backgroundColor: const Color(0x99000000),
+                    left: 32,
+                    right: 32,
+                    top: photo != null ? 24 : null,
+                    bottom: photo == null ? 32 : null,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: const Color(0xd4102421),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            child: Text(
+                              _previewHint,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -958,6 +1164,20 @@ class _ScanLandingPageState extends State<ScanLandingPage>
         );
       },
     );
+  }
+
+  String get _previewHint {
+    final code = _selection;
+    if (code != null) {
+      if (_tracking == null || _previewSize.height < 230) return code;
+      final gap = _previewSize.width < 520 ? '\n' : '  ·  ';
+      return '$code${gap}Tap Search or hold still for 2.5 seconds';
+    }
+    return switch (_mode) {
+      0 => 'Keep the front label in the frame',
+      1 => 'Keep nutrition and ingredients in the frame',
+      _ => 'Keep the barcode in focus. Pinch to zoom.',
+    };
   }
 
   Widget _cameraStatus() => LayoutBuilder(
@@ -1039,42 +1259,16 @@ class _ScanLandingPageState extends State<ScanLandingPage>
 
   Widget _barcodeStatus() => Center(
     child: Padding(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            _reading ? Icons.search_rounded : Icons.check_circle_outline,
-            color: const Color(0xff32f1c5),
-            size: 36,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _reading ? 'Finding product…' : 'Barcode found',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontSize: 18),
-          ),
-          const SizedBox(height: 6),
+          const Icon(Icons.search_rounded, color: Color(0xff32f1c5), size: 32),
+          const SizedBox(height: 8),
           Text(
             _detectedBarcode!,
-            style: const TextStyle(color: Color(0xffb7cbc5)),
+            style: const TextStyle(color: Colors.white, fontSize: 16),
           ),
-          if (!_reading)
-            TextButton(
-              onPressed: () {
-                _photoRevision++;
-                setState(() {
-                  _detectedBarcode = null;
-                  _result = null;
-                  _photoError = null;
-                });
-                unawaited(_syncCamera());
-              },
-              child: const Text(
-                'Scan another',
-                style: TextStyle(color: Color(0xff32f1c5)),
-              ),
-            ),
         ],
       ),
     ),
@@ -1086,6 +1280,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     String icon,
     bool desktop,
     bool large,
+    bool compact,
   ) {
     final theme = Theme.of(context);
     final selected = _mode == index;
@@ -1094,7 +1289,9 @@ class _ScanLandingPageState extends State<ScanLandingPage>
     final label = Text(
       title,
       textAlign: TextAlign.center,
-      style: theme.textTheme.labelLarge?.copyWith(fontSize: desktop ? 16 : 13),
+      style: theme.textTheme.labelLarge?.copyWith(
+        fontSize: desktop ? (compact ? 14 : 16) : 13,
+      ),
     );
     final symbol = FeatureIcon(icon, size: desktop ? 28 : 20);
     return Semantics(
@@ -1115,8 +1312,8 @@ class _ScanLandingPageState extends State<ScanLandingPage>
           onTap: _blocked ? null : () => _selectMode(index),
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: 6,
-              vertical: desktop ? 20 : 13,
+              horizontal: compact ? 4 : 6,
+              vertical: desktop && !compact ? 20 : 13,
             ),
             child: stack
                 ? Column(
@@ -1147,6 +1344,19 @@ class _ScanLandingPageState extends State<ScanLandingPage>
       ),
     );
   }
+}
+
+Rect? _barcodeBounds(List<Offset> points, Size viewport) {
+  if (points.length < 2 || viewport.isEmpty) return null;
+  final box = Path()..addPolygon(points, false);
+  final bounds = box.getBounds();
+  if (bounds.longestSide == 0 || !bounds.isFinite) return null;
+  return Rect.fromLTRB(
+    bounds.left * viewport.width,
+    bounds.top * viewport.height,
+    bounds.right * viewport.width,
+    bounds.bottom * viewport.height,
+  ).inflate(9).intersect(Offset.zero & viewport);
 }
 
 Rect labelHighlightRect(Size viewport, Size image, Rect normalized) {

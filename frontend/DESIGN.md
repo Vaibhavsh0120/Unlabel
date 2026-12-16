@@ -380,3 +380,26 @@ actions. Portrait phones reserve space for both actions by sizing the hero
 against available height. Keep the page scrollable for enlarged text. On the
 narrowest app bars, keep the entire wordmark and omit the tagline so search,
 notifications and Profile stay reachable.
+
+## Tablet layouts and barcode selection in 1.3
+
+Use the full Flutter window to choose the navigation and page layout. Portrait
+iPads keep the phone navigation, vertical scanner, stacked welcome screen and
+single auth sheet. Landscape tablets at least 960 logical pixels wide and 520
+high use the desktop sidebar and two-column layouts. Desktop windows at 1200
+or wider keep the desktop shell. Enlarged text can switch back to one column.
+Measure remaining space inside panels before placing controls side by side.
+Keep the selected tab when rotating, including a comparison in progress.
+
+Follow the selected barcode in the visible, cropped camera preview. Show its
+digits and a Search button that fills for 2.5 seconds. Repeated live reads of
+the same code keep the selection active. A different code, lost selection,
+backgrounding or leaving the screen cancels the hold. Tapping Search confirms
+immediately. A still image needs a tap. Clear the capture when the report
+closes and restore the camera. Check camera orientation, focus and mirroring
+with an actual device before claiming physical acceptance.
+
+A historical report can show a separately labelled website table if it has
+no nutrition rows. Compare can use that listing for an empty table when a
+single exact pack matches and there are no conflicting fields. Keep the saved
+report unchanged. Never calculate differences from incompatible bases.

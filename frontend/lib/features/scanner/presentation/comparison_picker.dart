@@ -194,8 +194,7 @@ class _ProductPickerState extends State<_ProductPicker> {
           final matches = await widget.repository.researchByBarcode(barcode!);
           if (!mounted || generation != _generation) return;
           final exact = matches.where(
-            (item) =>
-                item.barcode == barcode && item.eligibility == 'exact_sku',
+            (item) => item.matchesExactBarcode(barcode),
           );
           if (exact.isEmpty) rethrow;
           setState(() {

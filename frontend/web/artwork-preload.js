@@ -8,7 +8,7 @@
     appearance = JSON.parse(localStorage.getItem('unlabel.client.v1.appearance')) || 'light';
   } catch (_) { /* Storage is optional; a blocked store keeps the welcome defaults. */ }
   const missing = document.documentElement.dataset.unlabelPage === 'not-found';
-  const desktop = window.matchMedia('(min-width: 1200px)').matches;
+  const desktop = window.matchMedia('(min-width: 1200px), (min-width: 960px) and (min-height: 520px) and (orientation: landscape)').matches;
   const dark = appearance === 'dark' ||
     (appearance === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const assets = missing ? ['not-found-art.webp'] : welcome

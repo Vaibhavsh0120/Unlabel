@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/layout/window_layout.dart';
 import '../../../core/accounts/account_controller.dart';
 import '../../../core/accounts/profile_media.dart';
 import '../../../core/accounts/password_policy.dart';
@@ -1059,7 +1060,8 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final body = LayoutBuilder(
       builder: (context, constraints) {
-        final desktop = constraints.maxWidth >= 900;
+        final desktop =
+            WindowLayout.desktop(context) && constraints.maxWidth >= 740;
         return PageBody(
           maxWidth: 1120,
           children: [

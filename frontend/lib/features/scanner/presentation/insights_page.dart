@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/layout/window_layout.dart';
 import '../../../core/interaction/ui_feedback.dart';
 import '../../../core/storage/local_store.dart';
 import '../../../core/widgets/brand_mark.dart';
@@ -78,7 +79,8 @@ class _InsightsPageState extends State<InsightsPage>
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
           final wide =
-              constraints.maxWidth >= 1000 &&
+              WindowLayout.desktop(context) &&
+              constraints.maxWidth >= 760 &&
               MediaQuery.textScalerOf(context).scale(14) <= 21;
           final articles = _browseAll ? _controller.all : _controller.visible;
           final main = Column(
@@ -86,10 +88,7 @@ class _InsightsPageState extends State<InsightsPage>
             children: [
               _InsightsHeading(
                 wide: wide,
-                showTitle:
-                    !widget.embedded ||
-                    (MediaQuery.sizeOf(context).width >= 1200 &&
-                        MediaQuery.textScalerOf(context).scale(14) <= 21),
+                showTitle: !widget.embedded || (WindowLayout.desktop(context)),
               ),
               const SizedBox(height: 16),
               _TopicFilters(
@@ -596,7 +595,7 @@ class _InsightGrid extends StatelessWidget {
       final large = MediaQuery.textScalerOf(context).scale(14) > 21;
       final columns = large || constraints.maxWidth < 340
           ? 1
-          : constraints.maxWidth >= 760
+          : WindowLayout.desktop(context) && constraints.maxWidth >= 760
           ? 3
           : 2;
       const gap = 12.0;

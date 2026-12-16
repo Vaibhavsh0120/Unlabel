@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../../core/layout/window_layout.dart';
 import 'ui_components.dart';
 
 enum StudioSection { overview, nutrition, ingredients, claims, sources, sugar }
@@ -81,7 +82,8 @@ class _LabelStudioLayoutState extends State<LabelStudioLayout> {
       final theme = Theme.of(context);
       final compact = constraints.maxWidth < 600;
       final wide =
-          constraints.maxWidth >= 1000 &&
+          WindowLayout.desktop(context) &&
+          constraints.maxWidth >= 760 &&
           MediaQuery.textScalerOf(context).scale(16) < 25;
       final inset = compact ? 16.0 : 24.0;
       final pageWidth = constraints.maxWidth.clamp(0.0, 1480.0);

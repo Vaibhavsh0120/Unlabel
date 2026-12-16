@@ -1,3 +1,5 @@
+import '../core/layout/window_layout.dart';
+
 import 'package:flutter/material.dart';
 
 /// Missing-link content stays inside the working app header and navigation.
@@ -38,7 +40,8 @@ class NotFoundPage extends StatelessWidget {
                   child: LayoutBuilder(
                     builder: (context, contentConstraints) {
                       final wide =
-                          contentConstraints.maxWidth >= 760 &&
+                          WindowLayout.desktop(context) &&
+                          contentConstraints.maxWidth >= 700 &&
                           MediaQuery.textScalerOf(context).scale(14) <= 21;
                       final copy = Column(
                         mainAxisSize: MainAxisSize.min,

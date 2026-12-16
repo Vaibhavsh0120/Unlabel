@@ -49,3 +49,31 @@ unreliable tables and values lacking units were excluded. A missing
 declaration means the source did not establish it. It never proves absence.
 Where an Open Food Facts India match provides barcode evidence, the
 [original source and licensing](../README.md) still apply.
+
+
+## Fitness, frozen desserts, beverages and snacks
+
+The [additional pack register](india-fitness-desserts-drinks-snacks.csv) lists
+364 more products from 54 brands. All have ingredient text, a checked image
+descriptor and at least five nutrition values. There are 3,668 nutrient rows
+including distinct serving and per-100 g tables. The 748 previous records
+remain intact, giving 1,112 observations and 989 image descriptors.
+
+| Group | New products |
+| --- | ---: |
+| Ice cream, frozen desserts and kulfi | 96 |
+| Protein, nut butters, breakfast and fitness products | 86 |
+| Drinks and juices | 51 |
+| Namkeen, chips, nuts and sweets | 131 |
+
+The 122 barcode matches use 15 manufacturer listings, 52 decoded pack
+photographs and 55 retailer references. The other 242 products are searchable
+by name. Barcodes in the register are text and can start with zero. Source
+listings are dated and have not been checked against physical packets. Some
+store links contain older sizes. Use the displayed quantity and check the
+current pack. For disputed or unclear codes, rely on name search.
+
+The manufacturer panel links include the 4 kg Vanilla Ice Cream Gold Standard
+Whey label. Its 31 g scoop and 100 g table retain their separate quantities.
+Only explicit declarations appear as allergen evidence. A blank field cannot
+establish that an allergen is absent.

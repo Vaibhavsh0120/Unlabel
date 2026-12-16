@@ -190,6 +190,10 @@ class ResearchedCandidate {
       throw _invalid;
     }
   }
+  bool matchesExactBarcode(String code) =>
+      eligibility == 'exact_sku' &&
+      (barcode == code || (code.length == 12 && barcode == '0$code'));
+
   late final bool hasNutrition, hasIngredients;
   String? get coverage => hasNutrition && hasIngredients
       ? 'Nutrition & ingredients'
@@ -314,6 +318,7 @@ class ResearchedProduct {
         'bbnow.bigbasket.com': ['www.bbassets.com'],
         'www.bigbasket.com': ['www.bbassets.com'],
         'www.balajiwafers.com': ['www.balajiwafers.com'],
+        'www.optimumnutrition.co.in': ['www.optimumnutrition.co.in'],
         'www.bikaji.com': ['www.bikaji.com'],
         'www.coca-cola.com': ['www.coca-cola.com'],
         'instamart.in': ['instamart-media-assets.swiggy.com'],

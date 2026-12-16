@@ -203,6 +203,65 @@ JsonMap _metadata({bool research = true, bool labels = true}) => {
   },
 };
 
+class _ExactRepository extends _Repository {
+  String pack = '4 kg';
+  bool ambiguous = false;
+  bool conflict = false;
+  final pending = Completer<void>();
+  JsonMap get identity => _identity('Synthetic protein powder')
+    ..addAll({
+      'quantity': pack,
+      'barcode': '0123456789012',
+      'match': 'exact_sku',
+      'barcode_evidence_url': _source()['url'],
+    });
+
+  @override
+  Future<List<ResearchedCandidate>> researchByBarcode(String code) async {
+    await pending.future;
+    return [
+      for (final letter in ['a', if (ambiguous) 'b'])
+        ResearchedCandidate.fromJson({
+          ..._candidate(_id(letter), 'Synthetic protein powder'),
+          'identity': identity,
+          'eligibility': 'exact_sku',
+          'nutrition_available': true,
+        }),
+    ];
+  }
+
+  @override
+  Future<ResearchedProduct> loadResearchProduct(String entryId) async {
+    final result = _detail(id: entryId);
+    final observation = result['observation'] as JsonMap;
+    observation['identity'] = identity;
+    observation['eligibility'] = 'exact_sku';
+    if (!conflict) {
+      result['conflict_fields'] = [];
+      observation['metadata'] = <String, dynamic>{};
+    }
+    return ResearchedProduct.fromJson(result);
+  }
+}
+
+ProductReport _missingTableReport() {
+  final raw = jsonDecode(
+    File('../contracts/examples/label-report-v1.historical.synthetic.json')
+        .readAsStringSync(),
+  ) as JsonMap;
+  raw['resolved_nutrients'] = [];
+  raw['resolved']['off_snapshot']['details']['nutrition']['availability'] =
+      'legacy_unsupported';
+  raw['resolved']['community']['revisions'] = [];
+  for (final field in raw['resolved']['fields'] as List) {
+    if (field['field'] == 'identity.quantity') {
+      field['state'] = 'single_source';
+      field['value'] = '4 kg';
+    }
+  }
+  return ProductReport.fromJson(raw);
+}
+
 class _Repository extends UnlabelRepository {
   _Repository() : super(baseUrl: 'https://example.test');
   Future<SearchPage> Function(String, String?)? off;
@@ -278,6 +337,102 @@ class _Preferences implements PreferencesAdapter {
 }
 
 void main() {
+  test(
+    'a 12 digit UPC can find the identical EAN-13 listing after a miss',
+    () async {
+      final queries = <String>[];
+      final repository = UnlabelRepository(
+        baseUrl: 'https://example.test',
+        client: MockClient((request) async {
+          if (request.url.path == '/v1/meta') {
+            return http.Response(jsonEncode(_metadata()), 200);
+          }
+          final code = request.url.pathSegments.last;
+          queries.add(code);
+          return http.Response(
+            jsonEncode({
+              'schema_version': '1',
+              'barcode': code,
+              'candidates': [
+                if (code == '0748927065794')
+                  {
+                    ..._candidate(_id('a'), 'Synthetic whey'),
+                    'identity': {
+                      ..._identity('Synthetic whey'),
+                      'barcode': code,
+                      'barcode_evidence_url': _source()['url'],
+                      'match': 'exact_sku',
+                    },
+                    'eligibility': 'exact_sku',
+                  },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      addTearDown(repository.close);
+      final result = await repository.researchByBarcode('748927065794');
+      expect(queries, ['748927065794', '0748927065794']);
+      expect(result.single.matchesExactBarcode('748927065794'), isTrue);
+      expect(result.single.matchesExactBarcode('0748927065794'), isTrue);
+      expect(result.single.matchesExactBarcode('748927065795'), isFalse);
+    },
+  );
+
+  test('historical listing rejects a different pack, multiple matches and conflicts', () async {
+    final repository = _ExactRepository()..pending.complete();
+    addTearDown(repository.close);
+    final report = _missingTableReport();
+    repository.pack = '2 kg';
+    expect(await repository.exactHistoricalListing(report), isNull);
+    repository.pack = '4 kg';
+    repository.ambiguous = true;
+    expect(await repository.exactHistoricalListing(report), isNull);
+    repository.ambiguous = false;
+    repository.conflict = true;
+    expect(await repository.exactHistoricalListing(report), isNull);
+    repository.conflict = false;
+    final product = await repository.exactHistoricalListing(report);
+    expect(product?.barcode, report.barcode);
+    expect(product?.tables, hasLength(1));
+    expect(report.nutrients, isEmpty);
+  });
+
+  for (final clear in [false, true]) {
+    testWidgets('empty historical Compare uses a dated table, clear=$clear', (
+      tester,
+    ) async {
+      final repository = _ExactRepository();
+      addTearDown(repository.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ComparePage(
+              repository: repository,
+              store: LocalStore(preferences: _Preferences()),
+              initialProduct: ComparisonProduct.report(_missingTableReport()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Synthetic oats'), findsOneWidget);
+      if (clear) await tester.tap(find.text('Clear'));
+      repository.pending.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Synthetic protein powder'),
+        clear ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.text('Website listing'),
+        clear ? findsNothing : findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test(
     'detailed listings come first and preserve server order within each group',
     () {
@@ -593,10 +748,25 @@ void main() {
       'Busicuts',
       'cold drink',
       'Masala chai',
+      'protine shakes',
+      'icecreams',
+      'namkeens',
+      'gym',
+      'beverages',
     ]) {
       await repository.searchResearch(text);
     }
-    expect(queries, ['maggi masala', 'biscuit', 'cola', 'Masala chai']);
+    expect(queries, [
+      'maggi masala',
+      'biscuit',
+      'cola',
+      'Masala chai',
+      'protein shakes',
+      'ice cream',
+      'namkeen',
+      'protein',
+      'drink',
+    ]);
   });
   test('older service research capability is optional and does not trigger a request', () async {
     var requests = 0;

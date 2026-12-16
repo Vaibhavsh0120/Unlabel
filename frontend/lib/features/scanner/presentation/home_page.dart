@@ -376,7 +376,11 @@ class _ScanHero extends StatelessWidget {
               desktop ? 'Scan your food label' : 'Scan your\nfood label',
               style: theme.textTheme.headlineLarge?.copyWith(
                 fontSize: desktop
-                    ? (constraints.maxWidth >= 1200 ? 54 : 46)
+                    ? (constraints.maxWidth >= 1200
+                          ? 54
+                          : constraints.maxWidth < 900
+                          ? 36
+                          : 46)
                     : roomy
                     ? 42
                     : 24,
@@ -393,7 +397,7 @@ class _ScanHero extends StatelessWidget {
                   : 'Read nutrition, ingredients and claims.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontSize: desktop
-                    ? 20
+                    ? (constraints.maxWidth < 900 ? 17 : 20)
                     : compact
                     ? 13
                     : 16,

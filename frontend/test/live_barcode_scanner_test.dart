@@ -1,9 +1,11 @@
-import 'dart:io';
 import 'dart:async';
+import 'dart:io';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:unlabel/core/capture/barcode_reader.dart';
 import 'package:unlabel/core/capture/live_barcode_scanner.dart';
 import 'package:unlabel/core/capture/live_barcode_photo.dart';
 
@@ -54,8 +56,141 @@ class _Controller extends MobileScannerController {
   }
 }
 
+class _PreviewController extends _Controller {
+  final frames = StreamController<BarcodeCapture>.broadcast();
+  final windows = <Rect?>[];
+
+  @override
+  Stream<BarcodeCapture> get barcodes => frames.stream;
+
+  @override
+  Widget buildCameraView() => const SizedBox();
+
+  @override
+  Future<void> updateScanWindow(Rect? window) async => windows.add(window);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const centered = Barcode(
+    format: BarcodeFormat.ean13,
+    rawValue: '8901764051258',
+    corners: [
+      Offset(125, 50),
+      Offset(225, 50),
+      Offset(225, 150),
+      Offset(125, 150),
+    ],
+  );
+  const frame = BarcodeCapture(size: Size(400, 200), barcodes: [centered]);
+  const square = Size(200, 200);
+
+  testWidgets('repeats stream in the current preview crop until stopped', (
+    tester,
+  ) async {
+    // In debug builds MobileScanner resets any native camera before listening.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('dev.steenbakker.mobile_scanner/scanner/method'),
+      (_) async => null,
+    );
+    final controller = _PreviewController();
+    final scanner = LiveBarcodeScanner(controller: controller);
+    addTearDown(controller.frames.close);
+    addTearDown(scanner.dispose);
+    final reads = <BarcodeDetection>[];
+    final subscription = scanner.detections.listen(reads.add);
+    addTearDown(subscription.cancel);
+    await scanner.start();
+    Future<void> resize(Size size) => tester.pumpWidget(
+      Center(
+        child: SizedBox.fromSize(size: size, child: scanner.buildPreview()),
+      ),
+    );
+    await resize(square);
+    expect(scanner.ready, isTrue);
+    expect(controller.frames.hasListener, isTrue);
+    controller.frames.add(frame);
+    controller.frames.add(frame);
+    await tester.pump();
+    expect(reads.map((read) => read.code), ['8901764051258', '8901764051258']);
+    expect(reads.last.points.first, const Offset(.125, .25));
+    final firstWindow = controller.windows.last;
+    await resize(frame.size);
+    expect(controller.windows.last, isNot(firstWindow));
+    controller.frames.add(frame);
+    await tester.pump();
+    expect(reads, hasLength(3));
+    expect(reads.last.points.first, const Offset(.3125, .25));
+    await scanner.stop();
+    controller.frames.add(frame);
+    await tester.pump();
+    expect(reads, hasLength(3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test(
+    'landscape detection mirrors only the visible region when requested',
+    () {
+      const rotated = BarcodeCapture(
+        size: Size(200, 400),
+        barcodes: [centered],
+      );
+      final projected = previewBarcodeDetection(
+        rotated,
+        square,
+        orientation: DeviceOrientation.landscapeRight,
+        mirrorX: true,
+      );
+      expect(projected!.points, const [
+        Offset(.875, .25),
+        Offset(.375, .25),
+        Offset(.375, .75),
+        Offset(.875, .75),
+      ]);
+      expect(
+        productBarcodeDetection(frame)!.points.first,
+        const Offset(.3125, .25),
+      );
+    },
+  );
+
+  test(
+    'the nearest visible code wins despite SDK order or missing geometry',
+    () {
+      const offCenter = Barcode(
+        format: BarcodeFormat.upcA,
+        rawValue: '042100005264',
+        corners: [Offset(250, 50), Offset(295, 150)],
+      );
+      const hidden = Barcode(
+        format: BarcodeFormat.ean13,
+        rawValue: '8901764051258',
+        corners: [Offset(10, 50), Offset(95, 150)],
+      );
+      const unknown = Barcode(
+        format: BarcodeFormat.upcA,
+        rawValue: '042100005264',
+      );
+      BarcodeDetection? project(List<Barcode> codes) => previewBarcodeDetection(
+        BarcodeCapture(size: frame.size, barcodes: codes),
+        square,
+      );
+      expect(project([hidden]), isNull);
+      expect(project([unknown])!.points, isEmpty);
+      expect(project([unknown, offCenter, centered])!.code, centered.rawValue);
+      expect(project([centered, offCenter])!.code, centered.rawValue);
+      expect(project([hidden, offCenter])!.code, offCenter.rawValue);
+      expect(previewBarcodeDetection(frame, Size.zero), isNull);
+      expect(
+        previewBarcodeDetection(
+          const BarcodeCapture(barcodes: [centered]),
+          square,
+        )!.points,
+        isEmpty,
+      );
+    },
+  );
+
   test(
     'focus uses the visible preview crop instead of whole-screen coordinates',
     () async {

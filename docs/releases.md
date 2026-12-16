@@ -1,5 +1,23 @@
 # Releases
 
+## 1.3.0 tablet layouts, barcode selection and product evidence
+
+Flutter 1.3.0+25 keeps phone navigation and the single auth sheet on portrait
+iPads. Landscape tablets use the desktop shell. Scan highlights the detected
+barcode and fills Search during a 2.5-second hold. A tap searches immediately.
+Closing a result resets capture. Still images require confirmation.
+
+Compare and historical reports can show a separately sourced nutrition table
+for a single exact match when the old report lacks amounts. Saved reports
+stay intact. Search handles common spellings for protein, ice cream and
+namkeen. Backend 1.3.0 accepts Optimum Nutrition India product image
+descriptors from the manufacturer's own domain. The public API shape is unchanged.
+
+The [364 new listings](../data/catalogue/research-batches/india-fitness-desserts-drinks-snacks.csv)
+bring the catalogue to 1,112 research observations. Search by name for
+all 364 or by verified code for 122. An empty UPC-A research lookup also
+checks the equivalent zero-prefixed EAN-13.
+
 ## December 2026 catalogue and comparison update
 
 Backend 1.2.3 fixes pagination for the hosted research catalogue. Its search

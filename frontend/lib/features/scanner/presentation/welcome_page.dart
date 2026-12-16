@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/layout/window_layout.dart';
 import '../../../core/widgets/brand_mark.dart';
 import 'depth_artwork.dart';
 import 'ui_components.dart';
@@ -25,10 +26,13 @@ class WelcomePage extends StatelessWidget {
               builder: (context, constraints) {
                 final landscape =
                     constraints.maxHeight < 520 && constraints.maxWidth >= 600;
-                final desktop = !landscape && constraints.maxWidth >= 900;
+                final desktop = !landscape && WindowLayout.desktop(context);
                 final compact =
                     constraints.maxHeight < 760 || constraints.maxWidth < 360;
-                final side = desktop
+                final smallDesktop = desktop && constraints.maxWidth < 1200;
+                final side = smallDesktop
+                    ? 36.0
+                    : desktop
                     ? 56.0
                     : compact
                     ? 16.0
@@ -38,13 +42,15 @@ class WelcomePage extends StatelessWidget {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: 1288,
+                        maxWidth: desktop || landscape ? 1288 : 640,
                         minHeight: constraints.maxHeight,
                       ),
                       child: Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: side,
-                          vertical: desktop
+                          vertical: smallDesktop
+                              ? 28
+                              : desktop
                               ? 64
                               : compact
                               ? 14
@@ -59,7 +65,7 @@ class WelcomePage extends StatelessWidget {
                               )
                             : _mobile(
                                 context,
-                                constraints.maxWidth - side * 2,
+                                math.min(640, constraints.maxWidth) - side * 2,
                                 constraints.maxHeight,
                                 compact,
                               ),
@@ -118,7 +124,7 @@ class WelcomePage extends StatelessWidget {
       _WelcomeHero(
         size: math.min(
           width * .96,
-          (height - (compact ? 414 : 472)).clamp(156.0, 380.0),
+          (height - (compact ? 414 : 472)).clamp(156.0, 520.0),
         ),
       ),
       SizedBox(height: compact ? 6 : 12),

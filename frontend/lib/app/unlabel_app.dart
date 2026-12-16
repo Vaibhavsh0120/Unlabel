@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/layout/window_layout.dart';
 import '../core/accounts/account_auth.dart';
 import '../core/accounts/account_controller.dart';
 import '../core/accounts/account_sync_api.dart';
@@ -895,9 +896,7 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
 
   void _sourceBack() => _selectTab(_sourcesPreviousTab);
 
-  bool get _desktopLayout =>
-      MediaQuery.sizeOf(context).width >= 1200 &&
-      MediaQuery.textScalerOf(context).scale(14) <= 21;
+  bool get _desktopLayout => WindowLayout.desktop(context);
 
   void _notifications() => widget.onNotifications();
 
@@ -905,7 +904,7 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
-    final desktop = MediaQuery.sizeOf(context).width >= 1200 && !largeText;
+    final desktop = _desktopLayout;
     return PopScope(
       canPop: !_searching && _tab < 4,
       onPopInvokedWithResult: (didPop, result) {
@@ -931,6 +930,7 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
                 onInsights: _insights,
               ),
             Expanded(
+              key: const ValueKey("client-workspace"),
               child: Scaffold(
                 extendBody: true,
                 appBar: _searching

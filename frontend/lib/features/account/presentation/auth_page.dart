@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/accounts/account_controller.dart';
 import '../../../core/accounts/password_policy.dart';
+import '../../../core/layout/window_layout.dart';
 import '../../../core/models/app_failure.dart';
 import 'auth_scene.dart';
 import 'auth_widgets.dart';
@@ -33,7 +34,7 @@ class AuthPage extends StatefulWidget {
 class _AuthPageState extends State<AuthPage>
     with SingleTickerProviderStateMixin {
   var _form = GlobalKey<FormState>();
-  final _scroll = ScrollController();
+  final _scroll = ScrollController(keepScrollOffset: false);
   final _name = TextEditingController(), _email = TextEditingController();
   final _password = TextEditingController(), _confirm = TextEditingController();
   final _nameFocus = FocusNode(), _emailFocus = FocusNode();
@@ -47,18 +48,28 @@ class _AuthPageState extends State<AuthPage>
   bool _busy = false, _showPassword = false, _showConfirm = false;
   bool _celebrating = false;
   int _reaction = 0;
-  bool _keyboardShown = false;
+  Size? _keyboardViewport;
+  double _desktopLift = 0;
   double _offsetBeforeKeyboard = 0;
   int _keyboardTransition = 0;
   bool get _locked => _busy || widget.controller.authBusy;
   bool get _creating => _mode == _AuthMode.signUp;
   bool get _accountForm => _mode == _AuthMode.signIn || _creating;
   bool get _reduceMotion => MediaQuery.disableAnimationsOf(context);
+  List<FocusNode> get _fields => [
+    _nameFocus,
+    _emailFocus,
+    _passwordFocus,
+    _confirmFocus,
+  ];
 
   @override
   void initState() {
     super.initState();
     _mode = widget.create ? _AuthMode.signUp : _AuthMode.signIn;
+    for (final field in _fields) {
+      field.addListener(_focusChanged);
+    }
     widget.controller.addListener(_accountChanged);
   }
 
@@ -93,12 +104,7 @@ class _AuthPageState extends State<AuthPage>
     for (final field in [_name, _email, _password, _confirm]) {
       field.dispose();
     }
-    for (final node in [
-      _nameFocus,
-      _emailFocus,
-      _passwordFocus,
-      _confirmFocus,
-    ]) {
+    for (final node in _fields) {
       node.dispose();
     }
     _entrance.dispose();
@@ -252,6 +258,16 @@ class _AuthPageState extends State<AuthPage>
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette(context);
+    final desktop =
+        WindowLayout.desktop(context) &&
+        MediaQuery.textScalerOf(context).scale(14) / 14 <= 1.15;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    if (desktop) {
+      _keyboardViewport = null;
+      _keyboardTransition++;
+      if (keyboard > 0) _revealDesktopField();
+    }
+    if (!desktop || keyboard == 0) _desktopLift = 0;
     final base = Theme.of(context);
     final authTheme = base.copyWith(
       textTheme: base.textTheme.apply(
@@ -278,22 +294,19 @@ class _AuthPageState extends State<AuthPage>
       child: PopScope(
         canPop: !_locked,
         child: Scaffold(
+          // Keep the two-column scene stable while the soft keyboard opens.
+          resizeToAvoidBottomInset: !desktop,
           backgroundColor: p.background,
           body: SafeArea(
+            maintainBottomViewPadding: desktop,
             child: LayoutBuilder(
               builder: (context, bounds) {
-                final desktop =
-                    bounds.maxWidth >= 900 &&
-                    bounds.maxHeight >= 600 &&
-                    MediaQuery.textScalerOf(context).scale(14) / 14 <= 1.15;
-                if (desktop && _keyboardShown) {
-                  _keyboardShown = false;
-                  _keyboardTransition++;
-                }
                 return Stack(
                   children: [
                     Positioned.fill(
-                      child: desktop ? _desktop(bounds) : _phone(bounds),
+                      child: desktop
+                          ? _desktop(bounds)
+                          : _phone(bounds, keyboard),
                     ),
                     if (widget.fromProfile || !_accountForm)
                       Positioned(
@@ -357,7 +370,7 @@ class _AuthPageState extends State<AuthPage>
             child: _scene(desktop: true),
           ),
           Positioned(
-            top: modeTop,
+            top: modeTop - _desktopLift,
             right: width * .065,
             child: _accountForm
                 ? _modeSwitch(desktop: true, scale: s)
@@ -367,8 +380,8 @@ class _AuthPageState extends State<AuthPage>
             // Shared edges keep login and signup exactly the same width.
             left: width * .6194,
             right: width * .0644,
-            top: cardTop,
-            bottom: 52 * s,
+            top: cardTop - _desktopLift,
+            bottom: 52 * s + _desktopLift,
             child: AuthEntrance(
               animation: _entrance,
               order: 3,
@@ -417,11 +430,65 @@ class _AuthPageState extends State<AuthPage>
     );
   }
 
-  void _followKeyboard(bool shown, double heroHeight) {
-    if (shown == _keyboardShown) return;
-    _keyboardShown = shown;
+  void _focusChanged() {
+    if (!mounted || MediaQuery.viewInsetsOf(context).bottom == 0) return;
+    if (_keyboardViewport == null) {
+      _revealDesktopField();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) _revealSheetField();
+      });
+    }
+  }
+
+  // Include the full decoration and any validation message below the editor.
+  BuildContext? get _focusedField => _fields
+      .where((node) => node.hasFocus)
+      .firstOrNull
+      ?.context
+      ?.findAncestorStateOfType<FormFieldState<String>>()
+      ?.context;
+
+  // Lift the entire card only as far as needed. Shrinking it to the remaining
+  // height on an iPad makes the text and controls too small to use.
+  void _revealDesktopField() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _keyboardViewport != null) return;
+      final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      if (keyboard <= 0) return;
+      final box = _focusedField?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) return;
+      final bottom = box.localToGlobal(box.size.bottomLeft(Offset.zero)).dy;
+      final limit = MediaQuery.sizeOf(context).height - keyboard - 16;
+      final lift = math.max(0.0, _desktopLift + bottom - limit);
+      if ((lift - _desktopLift).abs() > .5) {
+        setState(() => _desktopLift = lift);
+      }
+    });
+  }
+
+  void _revealSheetField() {
+    final field = _focusedField;
+    if (field == null || !field.mounted) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        field,
+        alignment: .45,
+        duration: _reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+      ),
+    );
+  }
+
+  void _followKeyboard(Size? viewport, double heroHeight) {
+    if (viewport == _keyboardViewport) return;
+    final shown = viewport != null;
+    if (shown && _keyboardViewport == null && _scroll.hasClients) {
+      _offsetBeforeKeyboard = _scroll.offset;
+    }
+    _keyboardViewport = viewport;
     final transition = ++_keyboardTransition;
-    if (shown) _offsetBeforeKeyboard = _scroll.hasClients ? _scroll.offset : 0;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted ||
           !_scroll.hasClients ||
@@ -441,32 +508,14 @@ class _AuthPageState extends State<AuthPage>
         );
       }
       if (!mounted || !shown || transition != _keyboardTransition) return;
-      // A low field may need the entire sheet raised farther above the keyboard.
-      for (final node in [
-        _nameFocus,
-        _emailFocus,
-        _passwordFocus,
-        _confirmFocus,
-      ]) {
-        if (node.hasFocus && node.context != null && node.context!.mounted) {
-          await Scrollable.ensureVisible(
-            node.context!,
-            alignment: .45,
-            duration: _reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-          );
-          break;
-        }
-      }
+      _revealSheetField();
     });
   }
 
-  Widget _phone(BoxConstraints bounds) {
+  Widget _phone(BoxConstraints bounds, double keyboard) {
     final p = AuthPalette(context);
     final w = bounds.maxWidth;
     final s = (w / 426).clamp(.8, 1.25);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final fullHeight = bounds.maxHeight + keyboard;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     // Browser chrome changes the available height without changing the design.
@@ -475,7 +524,7 @@ class _AuthPageState extends State<AuthPage>
     final heroHeight = compact || !_accountForm
         ? math.min(76.0, fullHeight * .18)
         : (_creating ? 317 : 351) * s;
-    _followKeyboard(keyboard > 0, heroHeight);
+    _followKeyboard(keyboard > 0 ? bounds.biggest : null, heroHeight);
     return Center(
       child: SizedBox(
         width: w,

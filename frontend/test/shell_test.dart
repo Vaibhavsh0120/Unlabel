@@ -216,6 +216,54 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   testWidgets(
+    'iPad rotation preserves the current tab and switches navigation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final guest = LocalStore(preferences: _Preferences());
+      final repository = _Repository();
+      addTearDown(repository.close);
+      tester.view.physicalSize = const Size(1024, 1366);
+      await tester.pumpWidget(
+        UnlabelApp(
+          barcodeScannerFactory: _UnavailableScanner.new,
+          repository: repository,
+          store: guest,
+          accountController: _controller(_Auth(), _Sync(), guest),
+          showWelcome: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final sidebar = find.byKey(const Key('desktop-sidebar'));
+      expect(sidebar, findsNothing);
+      await tester.tap(find.text('Compare').last);
+      await tester.pumpAndSettle();
+      for (final size in [
+        const Size(1024, 768),
+        const Size(1112, 1600),
+        const Size(1180, 820),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(
+          sidebar,
+          size.width > size.height ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Compare products'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.byKey(const Key('desktop-nav-1')));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(820, 1180);
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
+      expect(find.text('Barcode'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'desktop History and Saved switch content without moving the shell',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 1100);

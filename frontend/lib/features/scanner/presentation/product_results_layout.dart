@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
 
+import '../../../core/layout/window_layout.dart';
 import '../../../core/models/comparison_product.dart';
 import 'ui_components.dart';
 import 'label_studio_layout.dart';
@@ -256,7 +257,7 @@ class ResultsIdentityCard extends StatelessWidget {
         displayColor: Colors.white,
       ),
     );
-    final compact = MediaQuery.sizeOf(context).width < 720;
+    final compact = !WindowLayout.desktop(context);
     final navigation = AppShellScope.maybeOf(context);
     final controls = <Widget>[
       ?actions,
@@ -451,7 +452,9 @@ class ResultsIdentityCard extends StatelessWidget {
                         )
                       : identity;
                 }
-                return constraints.maxWidth >= 680 && !stack
+                return WindowLayout.desktop(context) &&
+                        constraints.maxWidth >= 680 &&
+                        !stack
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [

@@ -470,6 +470,111 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final portrait in [
+    const Size(744, 1133),
+    const Size(768, 1024),
+    const Size(820, 1180),
+    const Size(1024, 1366),
+  ]) {
+    testWidgets(
+      'iPad $portrait keeps the focused field above a rotating keyboard',
+      (tester) async {
+        final controller = _Controller();
+        addTearDown(controller.dispose);
+        addTearDown(tester.view.resetViewInsets);
+        await _open(tester, controller, size: portrait, create: true);
+        final card = find.byKey(const ValueKey('auth-form-card'));
+        final header = find.byKey(const ValueKey('auth-fixed-header'));
+        final originalHeader = tester.getRect(header);
+        expect(originalHeader.width, portrait.width);
+        expect(tester.getSize(card).width, portrait.width);
+        final travel = tester.widget<SingleChildScrollView>(
+          find.byKey(const ValueKey('auth-sheet-travel')),
+        );
+        travel.controller!.jumpTo(72);
+        await tester.pumpAndSettle();
+        final position = tester.getRect(card).top;
+        const key = 'auth-confirm-password';
+        final input = _input(tester, key);
+        input.controller!.text = 'Synthetic42';
+        input.focusNode!.requestFocus();
+        await tester.pump();
+        void expectVisible(String field, double limit) {
+          final rect = tester.getRect(find.byKey(ValueKey(field)));
+          expect(_input(tester, field).focusNode!.hasFocus, isTrue);
+          expect(rect.top, greaterThanOrEqualTo(0));
+          expect(rect.bottom, lessThanOrEqualTo(limit), reason: field);
+        }
+
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(header), originalHeader);
+        expectVisible(key, portrait.height - 320);
+        tester.view.physicalSize = Size(portrait.height, portrait.width);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 380);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('auth-desktop-composition')),
+          findsOneWidget,
+        );
+        expect(find.byType(SingleChildScrollView), findsNothing);
+        expect(
+          tester.getRect(card).center.dx,
+          closeTo(portrait.height * .7775, 1),
+        );
+        expectVisible(key, portrait.width - 380);
+        for (final field in ['auth-name', 'auth-email', 'auth-password', key]) {
+          _input(tester, field).focusNode!.requestFocus();
+          await tester.pumpAndSettle();
+          expectVisible(field, portrait.width - 380);
+        }
+        tester.view.physicalSize = portrait;
+        await tester.pumpAndSettle();
+        expect(tester.getRect(header), originalHeader);
+        expectVisible(key, portrait.height - 380);
+        expect(_input(tester, key).controller!.text, 'Synthetic42');
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(card).top, closeTo(position, .01));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'landscape sign-in and recovery keep their size above the keyboard',
+    (tester) async {
+      final controller = _Controller();
+      addTearDown(controller.dispose);
+      addTearDown(tester.view.resetViewInsets);
+      await _open(tester, controller, size: const Size(1024, 768));
+      final card = find.byKey(const ValueKey('auth-form-card'));
+      for (final field in ['auth-password', 'auth-email']) {
+        if (field == 'auth-email') {
+          await _accountAction(tester, 'auth-forgot', 'Forgot password?');
+        }
+        final fixed = tester.getRect(card);
+        final finder = find.byKey(ValueKey(field));
+        final fieldSize = tester.getSize(finder);
+        await tester.tap(finder);
+        for (final inset in [300.0, 420.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: inset);
+          await tester.pumpAndSettle();
+          expect(find.byType(SingleChildScrollView), findsNothing);
+          expect(tester.getSize(card).width, closeTo(fixed.width, .01));
+          expect(tester.getSize(card).height, closeTo(fixed.height, .01));
+          expect(tester.getSize(finder).width, closeTo(fieldSize.width, .01));
+          expect(tester.getSize(finder).height, closeTo(fieldSize.height, .01));
+          expect(tester.getRect(finder).bottom, lessThanOrEqualTo(768 - inset));
+          expect(_input(tester, field).focusNode!.hasFocus, isTrue);
+        }
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(card), fixed);
+      }
+    },
+  );
+
   for (final fromProfile in [true, false]) {
     testWidgets('back navigation retains origin $fromProfile across modes', (
       tester,

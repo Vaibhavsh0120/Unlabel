@@ -111,7 +111,9 @@ class _AuthSceneState extends State<AuthScene>
         final tablet = !desktop && w >= 600;
         final mascotSize = desktop
             ? math.min(w * .55, h * .47)
-            : w * (tablet ? .43 : .55);
+            : tablet
+            ? math.min(w * .43, h)
+            : w * .55;
         final body = Image.asset(
           'assets/artwork/auth/mascot.webp',
           filterQuality: FilterQuality.medium,

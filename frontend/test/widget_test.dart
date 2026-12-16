@@ -177,6 +177,8 @@ void main() {
       const Size(844, 390),
       const Size(768, 1024),
       const Size(1024, 768),
+      const Size(1112, 1600),
+      const Size(1133, 744),
       const Size(1440, 900),
       const Size(1728, 1117),
     ]) {
@@ -196,7 +198,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           find.text(
-            size.width >= 1200
+            size.width >= 960 && size.width > size.height
                 ? 'Scan your food label'
                 : 'Scan your\nfood label',
           ),

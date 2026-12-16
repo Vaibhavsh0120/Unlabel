@@ -377,6 +377,14 @@ class UnlabelRepository {
     if ((metadata['capabilities'] as JsonMap)['research_catalogue'] != true) {
       return const [];
     }
+    final direct = await _barcodeListings(code);
+    // Some cameras report a UPC-A as 12 digits and others as EAN-13.
+    // Try the equivalent leading-zero form only after an empty exact lookup.
+    if (direct.isEmpty && code.length == 12) return _barcodeListings('0$code');
+    return direct;
+  }
+
+  Future<List<ResearchedCandidate>> _barcodeListings(String code) async {
     final value = await _request(
       'GET',
       '/v1/researched/products/by-barcode/$code',
@@ -396,6 +404,53 @@ class UnlabelRepository {
     );
   }
 
+  /// A dated source can accompany an old catalogue report. Never merge it
+  /// into the report or choose between competing observations.
+  Future<ResearchedProduct?> exactHistoricalListing(
+    ProductReport report,
+  ) async {
+    final code = report.barcode;
+    if (!report.isHistorical || code == null) return null;
+    final fields = report.raw['resolved']?['fields'];
+    if (fields is List &&
+        fields.whereType<JsonMap>().any(
+          (field) =>
+              field['field'].toString().startsWith('identity.') &&
+              const ['conflict', 'not_comparable'].contains(field['state']),
+        )) {
+      return null;
+    }
+    try {
+      final candidates = await researchByBarcode(code);
+      final matches = candidates.where(
+        (item) => item.matchesExactBarcode(code),
+      );
+      if (matches.length != 1) return null;
+      final candidate = matches.single;
+      if (!candidate.hasNutrition && !candidate.hasIngredients) return null;
+      final listing = await loadResearchProduct(candidate.entryId);
+      final conflicts = listing.metadata['conflicts'];
+      if (listing.entryId != candidate.entryId ||
+          listing.barcode != candidate.barcode ||
+          listing.match != 'exact_sku' ||
+          listing.conflictFields.isNotEmpty ||
+          (conflicts is List && conflicts.isNotEmpty)) {
+        return null;
+      }
+      // A reused code or a different pack size must not silently change the
+      // product selected by the reader.
+      String? pack(String? value) =>
+          value?.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+      if (report.quantity != null &&
+          pack(report.quantity) != pack(listing.quantity)) {
+        return null;
+      }
+      return listing;
+    } on AppFailure {
+      return null;
+    }
+  }
+
   Future<ResearchSearchPage> searchResearch(
     String query, {
     String? cursor,
@@ -404,6 +459,17 @@ class UnlabelRepository {
     // requires the spelling on the pack and does not expand common variants.
     final text = query
         .trim()
+        .replaceAll(
+          RegExp(r'\b(?:protine|protien|proteins)\b', caseSensitive: false),
+          'protein',
+        )
+        .replaceAll(
+          RegExp(r'\bice\s*creams?\b', caseSensitive: false),
+          'ice cream',
+        )
+        .replaceAll(RegExp(r'\bnamkeens\b', caseSensitive: false), 'namkeen')
+        .replaceAll(RegExp(r'^gym$', caseSensitive: false), 'protein')
+        .replaceAll(RegExp(r'^beverages?$', caseSensitive: false), 'drink')
         .replaceAll(RegExp(r'\bmaggie\b', caseSensitive: false), 'maggi')
         .replaceAll(
           RegExp(r'\b(?:biskit|bus[c]?uit|busicut)s?\b', caseSensitive: false),

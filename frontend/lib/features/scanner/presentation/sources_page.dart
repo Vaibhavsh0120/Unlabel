@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_shell.dart';
+import '../../../core/layout/window_layout.dart';
 import 'ui_components.dart';
 
 const _sources = [
@@ -87,9 +88,7 @@ class SourcesPage extends StatelessWidget {
   final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) {
-    final desktop =
-        MediaQuery.sizeOf(context).width >= 1200 &&
-        MediaQuery.textScalerOf(context).scale(14) <= 21;
+    final desktop = WindowLayout.desktop(context);
     final body = PageBody(
       maxWidth: 1440,
       children: [
@@ -306,7 +305,7 @@ class _SourceArtwork extends StatelessWidget {
 
 Future<void> _showSourceDetails(BuildContext context, _SourceInfo source) {
   final reduced = MediaQuery.disableAnimationsOf(context);
-  if (MediaQuery.sizeOf(context).width >= 720) {
+  if (WindowLayout.wideWindow(context)) {
     return showDialog<void>(
       context: context,
       animationStyle: reduced ? AnimationStyle.noAnimation : null,
@@ -396,10 +395,7 @@ class _SourceDetailsBody extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                            'Limits',
-                          style: theme.textTheme.titleSmall,
-                        ),
+                        Text('Limits', style: theme.textTheme.titleSmall),
                         const SizedBox(height: 8),
                         Text(
                           source.detail,

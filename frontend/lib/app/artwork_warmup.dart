@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/layout/window_layout.dart';
 import '../features/scanner/domain/insight_catalogue.dart';
 
 /// Warm public illustrations without delaying the page or fetching product photos.
@@ -33,7 +34,7 @@ class _ArtworkWarmupState extends State<ArtworkWarmup> {
   }
 
   void _schedule() {
-    final desktop = MediaQuery.sizeOf(context).width >= 1200;
+    final desktop = WindowLayout.desktop(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final assets = [
       if (widget.welcome) 'assets/artwork/welcome-scan-package.webp',

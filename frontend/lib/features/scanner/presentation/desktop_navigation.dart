@@ -33,9 +33,10 @@ class DesktopNavigation extends StatelessWidget {
       ('History', 'history', onHistory),
       ('Insights', 'lightbulb', onInsights),
     ];
+    final narrow = MediaQuery.sizeOf(context).width < 1200;
     return SizedBox(
       key: const Key('desktop-sidebar'),
-      width: 240,
+      width: narrow ? 208 : 240,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -71,7 +72,7 @@ class DesktopNavigation extends StatelessWidget {
                 children: [
                   Padding(
                     padding: EdgeInsets.fromLTRB(
-                      28,
+                      narrow ? 20 : 28,
                       18,
                       20,
                       compactArtwork ? 20 : 28,
@@ -131,9 +132,9 @@ class DesktopNavigation extends StatelessWidget {
                                     )
                                       Padding(
                                         padding: EdgeInsets.fromLTRB(
-                                          16,
+                                          narrow ? 10 : 16,
                                           0,
-                                          16,
+                                          narrow ? 10 : 16,
                                           compactArtwork ? 4 : 8,
                                         ),
                                         child: Semantics(
@@ -155,7 +156,9 @@ class DesktopNavigation extends StatelessWidget {
                                               minTileHeight: compactArtwork
                                                   ? 48
                                                   : 56,
-                                              horizontalTitleGap: 24,
+                                              horizontalTitleGap: narrow
+                                                  ? 12
+                                                  : 24,
                                               leading: i == 2
                                                   ? Icon(
                                                       Icons.balance_outlined,
@@ -267,6 +270,7 @@ class DesktopTopBar extends StatelessWidget implements PreferredSizeWidget {
         child: Row(
           children: [
             Flexible(
+              flex: MediaQuery.sizeOf(context).width < 1200 ? 3 : 1,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 740),
                 child: GlassPanel(
@@ -286,6 +290,8 @@ class DesktopTopBar extends StatelessWidget implements PreferredSizeWidget {
                           Expanded(
                             child: Text(
                               'Search for a product, brand or ingredient...',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: colors.onSurfaceVariant,
                                 fontSize: 16,

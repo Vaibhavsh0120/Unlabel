@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/layout/window_layout.dart';
 import '../../../core/models/comparison_product.dart';
 import '../../../core/network/unlabel_repository.dart';
 import '../../../core/storage/local_store.dart';
@@ -343,6 +345,36 @@ class _ComparePageState extends State<ComparePage> {
         ? []
         : sourcedComparisonOptions(report);
     _sourceIds[index] = _sourceOptions[index].firstOrNull?.id;
+    if (product != null &&
+        report != null &&
+        report.isHistorical &&
+        _tableIds[index] == null &&
+        _sourceIds[index] == null) {
+      unawaited(_findMissingTable(product, report));
+    }
+  }
+
+  Future<void> _findMissingTable(
+    ComparisonProduct original,
+    ProductReport report,
+  ) async {
+    final repository = widget.repository;
+    final listing = await repository.exactHistoricalListing(report);
+    if (!mounted ||
+        repository != widget.repository ||
+        listing == null ||
+        listingTables(listing).isEmpty) {
+      return;
+    }
+    // A swap can move the original selection during the request. Clearing,
+    // replacing it or switching accounts must invalidate the result.
+    final index = _products.indexWhere((p) => identical(p, original));
+    if (index < 0 ||
+        _products[1 - index]?.listing?.entryId == listing.entryId) {
+      return;
+    }
+    _setProduct(index, ComparisonProduct.listing(listing));
+    await _compare();
   }
 
   void _clear() {
@@ -573,7 +605,10 @@ class _ComparePageState extends State<ComparePage> {
               for (var index = 0; index < 2; index++)
                 _productCard(
                   index,
-                  compact: !stack && constraints.maxWidth < 880,
+                  compact:
+                      !stack &&
+                      (!WindowLayout.desktop(context) ||
+                          constraints.maxWidth < 880),
                   cardWidth: stack
                       ? constraints.maxWidth
                       : (constraints.maxWidth - 12) / 2,
@@ -827,7 +862,7 @@ class _ComparePageState extends State<ComparePage> {
         : imageUrl == null
         ? (compact ? 72.0 : 104.0)
         : compact || !alignFooter
-        ? (cardWidth - (compact ? 28 : 44)).clamp(84.0, 188.0)
+        ? (cardWidth - (compact ? 28 : 44)).clamp(84.0, 248.0)
         : (cardWidth * .36).clamp(150.0, 210.0);
     final metadata = [
       if (product?.brand != null &&
@@ -992,7 +1027,7 @@ class _ComparePageState extends State<ComparePage> {
                       ),
               ),
             ),
-            if (alignFooter) const Spacer(),
+            if (alignFooter && product == null) const Spacer(),
             if (product != null) ...[
               const Divider(height: 22),
               Text(
@@ -1007,13 +1042,14 @@ class _ComparePageState extends State<ComparePage> {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(
-                (useSource
-                        ? _source(index)?.basisLabel
-                        : _table(index)?.label) ??
-                    'Nutrition table unavailable',
-                style: theme.textTheme.bodySmall,
-              ),
+              if (useSource ? sources.length <= 1 : tables.length <= 1)
+                Text(
+                  (useSource
+                          ? _source(index)?.basisLabel
+                          : _table(index)?.label) ??
+                      'Nutrition table unavailable',
+                  style: theme.textTheme.bodySmall,
+                ),
               if (useSource && sources.length > 1) ...[
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
@@ -1075,6 +1111,7 @@ class _ComparePageState extends State<ComparePage> {
                       setState(() => _tableIds[index] = value),
                 ),
               ],
+              if (alignFooter) const Spacer(),
               Theme(
                 data: theme.copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(

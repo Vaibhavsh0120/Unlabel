@@ -40,33 +40,10 @@ class _ReportContentState extends State<_ReportContent> {
   // Historical reports can lack both declarations and usable amounts. Keep the
   // exact barcode listing separate from the saved report, including its date.
   Future<void> _findListing() async {
-    final report = widget.report;
-    final code = report.barcode;
-    final repository = widget.repository;
-    if (!report.isHistorical || code == null || repository == null) return;
-    try {
-      final candidates = await repository.researchByBarcode(code);
-      if (!mounted) return;
-      final matches = candidates.where(
-        (c) =>
-            c.barcode == code &&
-            c.eligibility == 'exact_sku' &&
-            (c.hasNutrition || c.hasIngredients),
-      );
-      if (matches.length != 1) return;
-      final product = await repository.loadResearchProduct(
-        matches.single.entryId,
-      );
-      if (mounted &&
-          product.barcode == code &&
-          product.match == 'exact_sku' &&
-          product.conflictFields.isEmpty &&
-          product.entryId == matches.single.entryId) {
-        setState(() => _otherSource = product);
-      }
-    } on AppFailure {
-      // The public listing is optional. The original report stays usable offline.
-    }
+    final product = await widget.repository?.exactHistoricalListing(
+      widget.report,
+    );
+    if (mounted && product != null) setState(() => _otherSource = product);
   }
 
   Widget _listingCard(ResearchedProduct listing) {
@@ -201,8 +178,14 @@ class _ReportContentState extends State<_ReportContent> {
     final report = widget.report;
     final theme = Theme.of(context);
     final photo = ReportImageDescriptor.fromReport(report);
+    final listing = _otherSource;
+    final sourcedTable = report.nutrients.isEmpty && listing != null
+        ? listing.tables.firstOrNull
+        : null;
     final identity = ResultsIdentityCard(
-      comparison: ComparisonProduct.report(report),
+      comparison: sourcedTable != null && listing != null
+          ? ComparisonProduct.listing(listing)
+          : ComparisonProduct.report(report),
       key: const Key('report-product-card'),
       name: report.name,
       brand: report.brand,
@@ -229,7 +212,29 @@ class _ReportContentState extends State<_ReportContent> {
         ],
       ),
     );
-    final nutrition = report.nutrients.isEmpty
+    final nutrition = sourcedTable != null && listing != null
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${researchProviderLabel(listing.provider)} · ${listing.retrievedAt.substring(0, 10)}',
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'This dated table matches the barcode. The original catalogue report has no nutrition values.',
+              ),
+              const SizedBox(height: 12),
+              ResultsNutrientGrid(
+                rows: (sourcedTable['rows'] as List).cast<JsonMap>(),
+                basis: basisDescription(
+                  sourcedTable['basis'],
+                  sourcedTable['preparation'],
+                ),
+              ),
+            ],
+          )
+        : report.nutrients.isEmpty
         ? const StatusNotice(
             title: 'Nutrition is not available',
             message: 'No usable printed nutrient rows were found. Check the nutrition table on your package.',

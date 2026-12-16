@@ -360,6 +360,7 @@ IMAGE_HOSTS = {
     'bbnow.bigbasket.com': {'www.bbassets.com'},
     'www.bigbasket.com': {'www.bbassets.com'},
     'www.balajiwafers.com': {'www.balajiwafers.com'},
+    'www.optimumnutrition.co.in': {'www.optimumnutrition.co.in'},
     'www.bikaji.com': {'www.bikaji.com'},
     'www.coca-cola.com': {'www.coca-cola.com'},
     'instamart.in': {'instamart-media-assets.swiggy.com'},

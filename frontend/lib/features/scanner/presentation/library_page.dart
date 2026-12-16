@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/layout/window_layout.dart';
 import '../../../core/models/app_failure.dart';
 import '../../../core/models/product_report.dart';
 import '../../../core/storage/local_store.dart';
@@ -256,7 +257,8 @@ class _LibraryPageState extends State<LibraryPage> {
           builder: (context, area) {
             final entries = _visible;
             final paired =
-                area.maxWidth >= 800 &&
+                WindowLayout.desktop(context) &&
+                area.maxWidth >= 720 &&
                 MediaQuery.textScalerOf(context).scale(16) <= 19;
             if (!paired) {
               return Column(

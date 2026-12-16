@@ -113,6 +113,14 @@ class _BarcodeScanner extends LiveBarcodeScanner {
   bool active = false;
   int starts = 0, stops = 0;
   BarcodeDetection? photoResult;
+  final focusPoints = <Offset>[];
+  @override
+  Future<void> focusAt(Offset position, Size viewport) async {
+    focusPoints.add(
+      Offset(position.dx / viewport.width, position.dy / viewport.height),
+    );
+  }
+
   @override
   Stream<BarcodeDetection> get detections => stream.stream;
   @override
@@ -181,36 +189,196 @@ Future<void> _finishRead(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+const _code = BarcodeDetection('8901764051258', [
+  Offset(.15, .25),
+  Offset(.45, .25),
+  Offset(.45, .45),
+  Offset(.15, .45),
+]);
+
+Future<void> _track(
+  WidgetTester tester,
+  _BarcodeScanner scanner,
+  BarcodeDetection code,
+  int ticks,
+) async {
+  scanner.stream.add(code);
+  await tester.idle();
+  await tester.pump();
+  for (var count = 0; count < ticks; count++) {
+    await tester.pump(const Duration(milliseconds: 200));
+    scanner.stream.add(code);
+    await tester.pump();
+  }
+}
+
 void main() {
   testWidgets(
-    'SDK barcode opens a decoded product once and stops the photo camera',
+    'barcode tracks the visible label, fills for 2.5 seconds and resets on return',
     (tester) async {
       final camera = _Camera();
       final reader = _Reader();
       final scanner = _BarcodeScanner();
-      var opened = 0;
+      final report = Completer<void>();
+      final opened = <String?>[];
       await _show(
         tester,
         camera,
         reader,
         barcodeScanner: scanner,
-        onResult: (_, _) async {
-          opened++;
+        onResult: (value, _) async {
+          opened.add(value.barcode);
+          await report.future;
         },
       );
       expect(scanner.ready, isTrue);
       expect(camera.ready, isFalse);
+      await _track(tester, scanner, _code, 6);
+      final preview = tester.getRect(find.byKey(const Key('scan-preview')));
+      final focus = tester.getRect(find.byKey(const Key('barcode-focus')));
+      expect(focus.center.dx, closeTo(preview.left + preview.width * .3, 2));
+      expect(focus.center.dy, closeTo(preview.top + preview.height * .35, 2));
+      expect(scanner.focusPoints.single.dx, closeTo(.3, .01));
+      expect(scanner.focusPoints.single.dy, closeTo(.35, .01));
+      expect(find.text('Search'), findsOneWidget);
+      final progress = find.byKey(const Key('barcode-hold-progress'));
+      expect(
+        tester.widget<FractionallySizedBox>(progress).widthFactor,
+        closeTo(.48, .04),
+      );
+      await _track(tester, scanner, _code, 6);
+      await tester.pump(const Duration(milliseconds: 99));
       expect(reader.reads, isEmpty);
-      scanner.stream.add(const BarcodeDetection('8901764051258', []));
-      scanner.stream.add(const BarcodeDetection('8901764051258', []));
-      await tester.pumpAndSettle();
-      expect(reader.reads, hasLength(1));
-      expect(opened, 1);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(opened, [_code.code]);
       expect(scanner.ready, isFalse);
+      scanner.stream.add(_code);
+      await tester.pump();
+      expect(reader.reads, hasLength(1));
+      report.complete();
+      await tester.pumpAndSettle();
+      expect(scanner.ready, isTrue);
+      expect(find.text('View results'), findsNothing);
+      expect(find.byKey(const Key('barcode-focus')), findsNothing);
+      expect(progress, findsNothing);
       await tester.pumpWidget(const SizedBox());
       camera.dispose();
     },
   );
+
+  testWidgets(
+    'changing or losing the code cancels progress and Search opens only the current code',
+    (tester) async {
+      final camera = _Camera();
+      final reader = _Reader();
+      final scanner = _BarcodeScanner();
+      final opened = <String?>[];
+      await _show(
+        tester,
+        camera,
+        reader,
+        barcodeScanner: scanner,
+        onResult: (value, _) async {
+          opened.add(value.barcode);
+        },
+      );
+      await _track(tester, scanner, _code, 10);
+      await tester.pump(const Duration(milliseconds: 850));
+      expect(opened, isEmpty);
+      expect(find.text('Search'), findsNothing);
+      expect(find.byKey(const Key('barcode-focus')), findsNothing);
+      await _track(tester, scanner, _code, 10);
+      const different = BarcodeDetection('8901719135477', []);
+      await _track(tester, scanner, different, 3);
+      expect(opened, isEmpty);
+      expect(find.byKey(const Key('barcode-focus')), findsNothing);
+      await tester.tap(find.byKey(const Key('scan-primary')));
+      await tester.pumpAndSettle();
+      expect(opened, [different.code]);
+      expect(scanner.ready, isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      expect(reader.reads, hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+      camera.dispose();
+    },
+  );
+
+  testWidgets('hiding the scanner or rotating clears a partly filled search', (
+    tester,
+  ) async {
+    final camera = _Camera();
+    final reader = _Reader();
+    final scanner = _BarcodeScanner();
+    final visible = ValueNotifier(true);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(768, 1024);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          builder: (context, enabled, child) =>
+              TickerMode(enabled: enabled, child: child!),
+          child: ScanLandingPage(
+            camera: camera,
+            reader: reader,
+            barcodeScanner: scanner,
+            pickPhoto: () async => null,
+            onResult: (_, _) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _track(tester, scanner, _code, 11);
+    visible.value = false;
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    expect(reader.reads, isEmpty);
+    expect(scanner.ready, isFalse);
+    visible.value = true;
+    await tester.pumpAndSettle();
+    expect(scanner.ready, isTrue);
+    await _track(tester, scanner, _code, 11);
+    tester.view.physicalSize = const Size(1024, 768);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    expect(reader.reads, isEmpty);
+    expect(find.byKey(const Key('barcode-focus')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    visible.dispose();
+    camera.dispose();
+  });
+
+  testWidgets('barcode photo waits for Search and clears the still on return', (
+    tester,
+  ) async {
+    final camera = _Camera();
+    final reader = _Reader();
+    final scanner = _BarcodeScanner()..photoResult = _code;
+    await _show(
+      tester,
+      camera,
+      reader,
+      barcodeScanner: scanner,
+      pickPhoto: () async => _photo,
+    );
+    await tester.tap(find.byKey(const Key('scan-gallery')));
+    await _finishRead(tester);
+    await tester.pump(const Duration(seconds: 3));
+    expect(reader.reads, isEmpty);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Retake'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('scan-primary')));
+    await tester.pumpAndSettle();
+    expect(reader.reads, hasLength(1));
+    expect(find.text('Retake'), findsNothing);
+    expect(scanner.ready, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    camera.dispose();
+  });
 
   testWidgets(
     'SDK stops for Front and background; stale detections never route',
@@ -228,6 +396,7 @@ void main() {
           opened++;
         },
       );
+      await _track(tester, scanner, _code, 5);
       await tester.tap(find.byKey(const Key('scan-mode-0')));
       await tester.pumpAndSettle();
       expect(scanner.ready, isFalse);
@@ -239,6 +408,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(scanner.ready, isTrue);
       expect(camera.ready, isFalse);
+      await _track(tester, scanner, _code, 5);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pumpAndSettle();
       expect(scanner.ready, isFalse);
@@ -446,8 +616,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened?.label?.ingredients, 'Oats');
     expect(front, _photo);
-    await tester.tap(find.text('Retake'));
-    await tester.pumpAndSettle();
+    expect(find.text('Retake'), findsNothing);
+    expect(find.text('View results'), findsNothing);
     expect(camera.ready, isTrue);
     await tester.pumpWidget(const SizedBox());
     camera.dispose();
@@ -490,6 +660,9 @@ void main() {
       await tester.tap(find.byKey(const Key('scan-primary')));
       await _finishRead(tester);
       expect(reader.reads.single.keys, [2]);
+      expect(opened, isNull);
+      await tester.tap(find.byKey(const Key('scan-primary')));
+      await tester.pumpAndSettle();
       expect(opened?.barcode, '8901764051258');
       expect(opened?.report, isNull);
       expect(find.byType(TextField), findsNothing);
@@ -566,6 +739,99 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     },
   );
+  testWidgets(
+    'tablet scanner stacks in portrait and fits next to the landscape sidebar',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final size in const [
+        Size(744, 1133),
+        Size(768, 1024),
+        Size(820, 1180),
+        Size(1024, 1366),
+      ]) {
+        for (final scale in [1.0, 1.5, 2.0]) {
+          tester.view.physicalSize = size;
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          final camera = _Camera();
+          final reader = _Reader();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: UnlabelTheme.forBrightness(Brightness.light),
+              home: Builder(
+                builder: (context) {
+                  final window = MediaQuery.sizeOf(context);
+                  final split = window.width > window.height && scale <= 1.5;
+                  return Row(
+                    children: [
+                      SizedBox(
+                        width: split ? (window.width >= 1200 ? 240 : 208) : 0,
+                      ),
+                      Expanded(
+                        child: Scaffold(
+                          extendBody: true,
+                          appBar: AppBar(
+                            toolbarHeight: split
+                                ? 80
+                                : scale > 1.5
+                                ? 112
+                                : 64,
+                          ),
+                          bottomNavigationBar: split
+                              ? null
+                              : MobileNavigation(
+                                  selectedIndex: 1,
+                                  onDestinationSelected: (_) {},
+                                ),
+                          body: ScanLandingPage(
+                            camera: camera,
+                            reader: reader,
+                            pickPhoto: () async => null,
+                            onResult: (_, _) async {},
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          );
+          for (final window in [size, size.flipped, size]) {
+            tester.view.physicalSize = window;
+            await tester.pumpAndSettle();
+            final split = window.width > window.height && scale <= 1.5;
+            final preview = tester.getRect(
+              find.byKey(const Key('scan-preview')),
+            );
+            final mode = tester.getRect(find.byKey(const Key('scan-mode-0')));
+            final capture = find.byKey(const Key('scan-primary'));
+            final gallery = find.byKey(const Key('scan-gallery'));
+            if (split) {
+              expect(preview.right, lessThan(mode.left));
+              expect(preview.width, greaterThan(350));
+              expect(tester.getSize(capture).width, greaterThan(300));
+            } else {
+              expect(preview.bottom, lessThan(mode.top));
+              expect(preview.width, lessThanOrEqualTo(720));
+              expect(preview.width, closeTo(tester.getSize(capture).width, 1));
+            }
+            if (scale > 1.5) await tester.ensureVisible(gallery);
+            await tester.pumpAndSettle();
+            expect(capture.hitTestable(), findsOneWidget);
+            expect(gallery.hitTestable(), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          }
+          expect(camera.starts, 1);
+          await tester.pumpWidget(const SizedBox());
+          camera.dispose();
+        }
+      }
+    },
+  );
+
   testWidgets('Scan fits narrow, short, landscape and enlarged text', (
     tester,
   ) async {
