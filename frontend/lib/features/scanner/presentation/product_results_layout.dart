@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
 
+import '../../../core/models/comparison_product.dart';
 import 'ui_components.dart';
 import 'label_studio_layout.dart';
 import 'app_shell.dart';
@@ -72,6 +73,9 @@ class ProductResultsLayout extends StatelessWidget {
       }
 
       for (final widget in widgets) {
+        if (widget is SizedBox && children.isEmpty && widget.child == null) {
+          continue;
+        }
         if (widget is ResultsIdentityCard && header == null) {
           header = widget;
           continue;
@@ -118,10 +122,32 @@ class ResultsNutrientGrid extends StatelessWidget {
       padding: 12,
       child: LayoutBuilder(
         builder: (context, area) {
-          final count = MediaQuery.textScalerOf(context).scale(16) >= 25
-              ? 1
-              : 2;
-          final width = (area.maxWidth - 10 * (count - 1)) / count;
+          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          final count = area.maxWidth >= 650 * scale
+              ? 4
+              : area.maxWidth >= 252 * scale
+              ? 2
+              : 1;
+          final tiles = [
+            for (final entry in const [
+              ('energy', 'Energy', Icons.local_fire_department_outlined),
+              ('protein', 'Protein', Icons.fitness_center_outlined),
+              ('sugars', 'Total sugars', Icons.view_in_ar_outlined),
+              ('fat', 'Fat', Icons.water_drop_outlined),
+              ('carbohydrates', 'Carbohydrates', Icons.grain_outlined),
+              ('carbohydrates_total', 'Total carbs', Icons.grain_outlined),
+              ('fibre', 'Fibre', Icons.eco_outlined),
+              ('sodium', 'Sodium', Icons.scatter_plot_outlined),
+              ('added_sugars', 'Added sugars', Icons.view_in_ar_outlined),
+              ('saturated_fat', 'Saturated fat', Icons.water_drop_outlined),
+            ])
+              if (_value(entry.$1) != 'Unknown') entry,
+          ].take(4).toList();
+          final columns = tiles.length < count ? tiles.length : count;
+          if (columns == 0) {
+            return Text('See the individual rows below. $basis');
+          }
+          final width = (area.maxWidth - 10 * (columns - 1)) / columns;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -129,12 +155,7 @@ class ResultsNutrientGrid extends StatelessWidget {
                 spacing: 10,
                 runSpacing: 10,
                 children: [
-                  for (final (key, title, icon) in const [
-                    ('energy', 'Energy', Icons.local_fire_department_outlined),
-                    ('protein', 'Protein', Icons.fitness_center_outlined),
-                    ('sugars', 'Total sugars', Icons.view_in_ar_outlined),
-                    ('fat', 'Fat', Icons.water_drop_outlined),
-                  ])
+                  for (final (key, title, icon) in tiles)
                     SizedBox(
                       width: width,
                       child: Container(
@@ -157,11 +178,14 @@ class ResultsNutrientGrid extends StatelessWidget {
                               color: theme.colorScheme.primary,
                             ),
                             const SizedBox(height: 8),
+                            Text(title, style: theme.textTheme.bodySmall),
                             Text(
                               _value(key),
-                              style: theme.textTheme.titleLarge,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                            Text(title),
                           ],
                         ),
                       ),
@@ -193,7 +217,8 @@ class ResultsNutrientGrid extends StatelessWidget {
       'approximate' => '≈ ',
       _ => '',
     };
-    return '$prefix${row['value']} ${row['unit'] ?? ''}'.trim();
+    final amount = row['value'].toString().replaceFirst(RegExp(r'\.0$'), '');
+    return '$prefix$amount ${row['unit'] ?? ''}'.trim();
   }
 }
 
@@ -207,6 +232,7 @@ class ResultsIdentityCard extends StatelessWidget {
     this.imageUrl,
     this.imageDescription,
     this.actions,
+    this.comparison,
     this.barcode,
     super.key,
   });
@@ -214,6 +240,7 @@ class ResultsIdentityCard extends StatelessWidget {
   final String? brand, variant, quantity, imageUrl, imageDescription, barcode;
   final Uint8List? photo;
   final Widget? actions;
+  final ComparisonProduct? comparison;
 
   @override
   Widget build(BuildContext context) {
@@ -229,24 +256,32 @@ class ResultsIdentityCard extends StatelessWidget {
         displayColor: Colors.white,
       ),
     );
-    final compact = MediaQuery.sizeOf(context).width < 600;
+    final compact = MediaQuery.sizeOf(context).width < 720;
     final navigation = AppShellScope.maybeOf(context);
     final controls = <Widget>[
       ?actions,
-      if (navigation != null)
+      if (navigation != null && comparison != null)
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
             backgroundColor: Colors.white,
             foregroundColor: const Color(0xff155b4b),
           ),
-          onPressed: () => navigation.onSelect(2),
+          onPressed: () {
+            if (navigation.onCompare case final compare?) {
+              compare(comparison!);
+            } else {
+              navigation.onSelect(2);
+            }
+          },
           icon: const Icon(Icons.compare_arrows),
           label: const Text('Compare'),
         ),
     ];
     final combinedActions = controls.isEmpty
         ? null
-        : compact && MediaQuery.textScalerOf(context).scale(16) < 25
+        : compact &&
+              MediaQuery.sizeOf(context).width >= 350 &&
+              MediaQuery.textScalerOf(context).scale(16) < 20
         ? Row(
             children: [
               for (var i = 0; i < controls.length; i++) ...[
@@ -277,7 +312,7 @@ class ResultsIdentityCard extends StatelessWidget {
     final image = ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: SizedBox.square(
-        dimension: compact ? 80 : 176,
+        dimension: compact ? 76 : 132,
         child: ColoredBox(
           color: const Color(0xfff4f8f6),
           child: photo != null
@@ -343,15 +378,20 @@ class ResultsIdentityCard extends StatelessWidget {
         Text(
           name,
           style: theme.textTheme.titleLarge?.copyWith(
-            fontSize: compact ? 21 : 28,
+            fontSize: compact ? 21 : 30,
+            fontWeight: FontWeight.w800,
+            height: 1.22,
           ),
         ),
-        if (brand != null) ...[
+        if (brand != null &&
+            !name.toLowerCase().startsWith(brand!.toLowerCase())) ...[
           const SizedBox(height: 4),
           Text(brand!, style: theme.textTheme.bodyLarge),
         ],
-        if (variant != null && variant != name)
+        if (variant != null &&
+            !name.toLowerCase().contains(variant!.toLowerCase()))
           Text(variant!, style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 6),
         Text(
           quantity ?? 'Pack size unknown',
           style: theme.textTheme.bodyMedium,
@@ -362,10 +402,14 @@ class ResultsIdentityCard extends StatelessWidget {
     return Theme(
       data: theme,
       child: Container(
-        padding: EdgeInsets.all(compact ? 16 : 24),
+        padding: EdgeInsets.all(compact ? 18 : 26),
         decoration: BoxDecoration(
-          color: const Color(0xff155b4b),
-          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xff0c4239), Color(0xff155b4b), Color(0xff206957)],
+          ),
+          borderRadius: BorderRadius.circular(24),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -373,7 +417,7 @@ class ResultsIdentityCard extends StatelessWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 final stack =
-                    constraints.maxWidth < 290 ||
+                    constraints.maxWidth < 248 ||
                     MediaQuery.textScalerOf(context).scale(16) >= 28;
                 final identity = stack
                     ? Column(
@@ -399,25 +443,6 @@ class ResultsIdentityCard extends StatelessWidget {
                         )
                       : identity;
                 }
-                if (compact &&
-                    !stack &&
-                    barcodeLine != null &&
-                    MediaQuery.textScalerOf(context).scale(16) < 23) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      identity,
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(flex: 6, child: barcodeLine),
-                          const SizedBox(width: 10),
-                          Expanded(flex: 5, child: combinedActions),
-                        ],
-                      ),
-                    ],
-                  );
-                }
                 return constraints.maxWidth >= 680 && !stack
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -434,7 +459,10 @@ class ResultsIdentityCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           identity,
-                          if (compact && barcodeLine != null) barcodeLine,
+                          if (compact && barcodeLine != null) ...[
+                            const SizedBox(height: 6),
+                            barcodeLine,
+                          ],
                           const SizedBox(height: 12),
                           combinedActions,
                         ],
@@ -479,7 +507,10 @@ class ResultsSummaryCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(message),
           const SizedBox(height: 8),
-          Text('$count recorded facts', style: theme.textTheme.labelMedium),
+          Text(
+            count == 1 ? '1 recorded fact' : '$count recorded facts',
+            style: theme.textTheme.labelMedium,
+          ),
           const Divider(height: 24),
           Text(qualification, style: theme.textTheme.bodySmall),
         ],
@@ -662,8 +693,26 @@ class ResultsAllergenNotice extends StatelessWidget {
                       : 'Allergen information unknown',
                   style: theme.textTheme.titleMedium,
                 ),
-                if (contains != null) Text('Contains: $contains'),
-                if (mayContain != null) Text('May contain: $mayContain'),
+                const SizedBox(height: 6),
+                if (contains != null)
+                  Text(
+                    RegExp(
+                          r'^contains?\b',
+                          caseSensitive: false,
+                        ).hasMatch(contains!)
+                        ? contains!
+                        : 'Contains: $contains',
+                  ),
+                if (mayContain != null)
+                  Text(
+                    RegExp(
+                          r'^may contain\b',
+                          caseSensitive: false,
+                        ).hasMatch(mayContain!)
+                        ? mayContain!
+                        : 'May contain: $mayContain',
+                  ),
+                const SizedBox(height: 6),
                 const Text(
                   'Check your current package. Missing information does not mean allergy-safe.',
                 ),

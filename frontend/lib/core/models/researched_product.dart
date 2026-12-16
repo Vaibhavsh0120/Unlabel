@@ -182,12 +182,23 @@ class ResearchedCandidate {
     provider = _provider(value['provider']);
     source = ResearchSourceInfo.fromJson(_map(value['source']));
     if (source.provider != provider) throw _invalid;
+    hasNutrition = value['nutrition_available'] == true;
+    hasIngredients = value['ingredients_available'] == true;
     eligibility = _text(value['eligibility'], 64, required: true)!;
     if (!const [..._matches, 'conflicting'].contains(eligibility) ||
         (eligibility != 'conflicting' && eligibility != identity['match'])) {
       throw _invalid;
     }
   }
+  late final bool hasNutrition, hasIngredients;
+  String? get coverage => hasNutrition && hasIngredients
+      ? 'Nutrition & ingredients'
+      : hasNutrition
+      ? 'Nutrition'
+      : hasIngredients
+      ? 'Ingredients'
+      : null;
+
   late final String entryId, name, provider, eligibility;
   late final String? brand, variant, quantity, barcode;
   late final ResearchSourceInfo source;
@@ -213,12 +224,19 @@ class ResearchSearchPage {
     ].contains(status)) {
       throw _invalid;
     }
-    candidates = List.unmodifiable(
-      _list(
-        value['candidates'],
-        20,
-      ).map((item) => ResearchedCandidate.fromJson(_map(item))),
-    );
+    final matches = _list(
+      value['candidates'],
+      20,
+    ).map((item) => ResearchedCandidate.fromJson(_map(item))).toList();
+    // Prefer detailed records within the returned page. Preserve server order
+    // inside each group and leave the cursor and exact identity untouched.
+    candidates = List.unmodifiable([
+      for (final group in [2, 1, 0])
+        for (final item in matches)
+          if ((item.hasNutrition ? 1 : 0) + (item.hasIngredients ? 1 : 0) ==
+              group)
+            item,
+    ]);
     nextCursor = _text(value['next_cursor'], 256);
     final count = value['matched_count'];
     if (count != null &&

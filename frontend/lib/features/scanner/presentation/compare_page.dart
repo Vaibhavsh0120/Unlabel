@@ -2,9 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/models/comparison_product.dart';
 import '../../../core/network/unlabel_repository.dart';
 import '../../../core/storage/local_store.dart';
 import 'ui_components.dart';
+import 'library_page.dart';
+
+part 'comparison_picker.dart';
 
 JsonMap _map(Object? value) => value is JsonMap ? value : {};
 List<dynamic> _list(Object? value) => value is List ? value : const [];
@@ -62,21 +66,35 @@ void _addValue(
       : previous.conflict ||
             value.conflict ||
             previous.value != value.value ||
-            previous.unit != value.unit
+            previous.unit != value.unit ||
+            previous.prefix != value.prefix
       ? const ComparisonValue(null, null, conflict: true)
       : previous;
 }
 
+String _amountText(double amount) {
+  final rounded = formatNumber(amount);
+  return amount != 0 && rounded == '0'
+      ? amount.toStringAsPrecision(3)
+      : rounded;
+}
+
 class ComparisonValue {
-  const ComparisonValue(this.value, this.unit, {this.conflict = false});
+  const ComparisonValue(
+    this.value,
+    this.unit, {
+    this.conflict = false,
+    this.prefix = '',
+  });
   final double? value;
   final String? unit;
   final bool conflict;
+  final String prefix;
   String get label => conflict
       ? 'Conflicting values'
       : value == null
       ? 'Unknown'
-      : '${formatNumber(value!)} $unit';
+      : '$prefix${_amountText(value!)} ${unit ?? ''}'.trim();
 }
 
 /// The two products keep their own original table context. No serving size,
@@ -87,14 +105,18 @@ class ComparisonTable {
     required this.basis,
     required this.preparation,
     required this.values,
+    this.referenceOnly = false,
   });
   final String id;
   final JsonMap basis;
   final String? preparation;
   final Map<String, ComparisonValue> values;
+  final bool referenceOnly;
   String get label => basisDescription(basis, preparation);
 
   bool compatibleWith(ComparisonTable other) =>
+      !referenceOnly &&
+      !other.referenceOnly &&
       const ['quantity', 'serving'].contains(basis['kind']) &&
       basis['kind'] == other.basis['kind'] &&
       basis['amount'] is num &&
@@ -170,6 +192,53 @@ List<ComparisonTable> comparisonTables(ProductReport report) {
   ];
 }
 
+/// Listings can be read side by side, but never enter the comparison API
+/// or participate in local subtraction. Keep qualifiers and conflicts intact.
+List<ComparisonTable> listingTables(ResearchedProduct product) {
+  final conflicts = {
+    ...product.conflictFields,
+    for (final item in _list(product.metadata['conflicts']))
+      if (_map(item)['field'] is String) _map(item)['field'] as String,
+  };
+  return product.tables.indexed.map((entry) {
+    final table = entry.$2;
+    final values = <String, ComparisonValue>{};
+    for (final row in (table['rows'] as List).cast<JsonMap>()) {
+      final name = row['nutrient'] as String;
+      final conflict = conflicts.any(
+        (key) => key == 'nutrition' || key == name || key.endsWith('.$name'),
+      );
+      final prefix = switch (row['qualifier']) {
+        'less_than' => '< ',
+        'less_than_or_equal' => '≤ ',
+        'greater_than' => '> ',
+        'greater_than_or_equal' => '≥ ',
+        'approximate' => '≈ ',
+        _ => '',
+      };
+      _addValue(
+        values,
+        name,
+        ComparisonValue(
+          conflict || row['qualifier'] == 'unknown'
+              ? null
+              : (row['value'] as num?)?.toDouble(),
+          row['unit'] as String?,
+          conflict: conflict,
+          prefix: prefix,
+        ),
+      );
+    }
+    return ComparisonTable(
+      id: 'listing-${entry.$1}',
+      basis: _map(table['basis']),
+      preparation: table['preparation'] as String?,
+      values: values,
+      referenceOnly: true,
+    );
+  }).toList();
+}
+
 class NutritionComparison {
   const NutritionComparison({
     required this.name,
@@ -201,7 +270,7 @@ class NutritionComparison {
     }
     if (!compatible) return 'Different units or table basis';
     if (delta == 0) return 'Same amount';
-    return '${formatNumber(delta!.abs())} ${left.unit} more in ${delta > 0 ? 'B' : 'A'}';
+    return '${_amountText(delta!.abs())} ${left.unit} more in ${delta > 0 ? 'B' : 'A'}';
   }
 }
 
@@ -239,19 +308,54 @@ class ComparePage extends StatefulWidget {
     required this.store,
     required this.repository,
     this.onOpenReport,
+    this.onOpenListing,
+    this.initialProduct,
     this.sessionReports = const [],
     super.key,
   });
   final LocalStore store;
   final UnlabelRepository repository;
   final ValueChanged<ProductReport>? onOpenReport;
+  final ValueChanged<ResearchedProduct>? onOpenListing;
+  final ComparisonProduct? initialProduct;
   final List<ProductReport> sessionReports;
   @override
   State<ComparePage> createState() => _ComparePageState();
 }
 
 class _ComparePageState extends State<ComparePage> {
-  final _reports = <ProductReport?>[null, null];
+  final _products = <ComparisonProduct?>[null, null];
+  bool get _hasListing => _products.any((p) => p?.listing != null);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialProduct case final product?) _setProduct(0, product);
+  }
+
+  void _setProduct(int index, ComparisonProduct? product) {
+    _products[index] = product;
+    _tableIds[index] = _tables(index).firstOrNull?.id;
+    final report = product?.report;
+    _sourceOptions[index] = report == null
+        ? []
+        : sourcedComparisonOptions(report);
+    _sourceIds[index] = _sourceOptions[index].firstOrNull?.id;
+  }
+
+  void _clear() {
+    _setProduct(0, null);
+    _setProduct(1, null);
+    _compare();
+  }
+
+  List<ComparisonTable> _tables(int index) {
+    final product = _products[index];
+    if (product == null) return const [];
+    if (product.report case final report?) return comparisonTables(report);
+    return listingTables(product.listing!);
+  }
+
   final _tableIds = <String?>[null, null];
   final _sourceIds = <String?>[null, null];
   final _sourceOptions = <List<ComparisonOption>>[[], []];
@@ -268,7 +372,7 @@ class _ComparePageState extends State<ComparePage> {
         oldWidget.repository != widget.repository) {
       _inputRevision++;
       _sessionId = newSubmissionId();
-      _reports.fillRange(0, 2, null);
+      _products.fillRange(0, 2, null);
       _tableIds.fillRange(0, 2, null);
       _sourceIds.fillRange(0, 2, null);
       _sourceOptions[0] = [];
@@ -276,6 +380,12 @@ class _ComparePageState extends State<ComparePage> {
       _sourced = null;
       _comparisonError = null;
       _comparing = false;
+    } else if (widget.initialProduct != oldWidget.initialProduct &&
+        widget.initialProduct != null &&
+        !_products.any((product) => product?.id == widget.initialProduct!.id)) {
+      final slot = _products[0] == null ? 0 : 1;
+      _setProduct(slot, widget.initialProduct);
+      _compare();
     }
   }
 
@@ -286,8 +396,6 @@ class _ComparePageState extends State<ComparePage> {
   }
 
   ComparisonOption? _source(int index) {
-    final report = _reports[index];
-    if (report == null) return null;
     return _sourceOptions[index]
         .where((option) => option.id == _sourceIds[index])
         .firstOrNull;
@@ -331,19 +439,26 @@ class _ComparePageState extends State<ComparePage> {
     }
   }
 
-  Future<void> _choose(int index) async {
+  Future<void> _choose(int index, {String query = ''}) async {
     final store = widget.store;
-    final selected = await showDialog<ProductReport>(
+    final repository = widget.repository;
+    final selected = await showDialog<ComparisonProduct>(
       context: context,
       builder: (_) => _ProductPicker(
+        query: query,
         store: widget.store,
         repository: widget.repository,
         side: index == 0 ? 'A' : 'B',
         sessionReports: widget.sessionReports,
       ),
     );
-    if (selected == null || !mounted || store != widget.store) return;
-    final other = _reports[1 - index];
+    if (selected == null ||
+        !mounted ||
+        store != widget.store ||
+        repository != widget.repository) {
+      return;
+    }
+    final other = _products[1 - index];
     if (other != null && other.id == selected.id) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -352,28 +467,21 @@ class _ComparePageState extends State<ComparePage> {
       );
       return;
     }
-    setState(() {
-      _reports[index] = selected;
-      _tableIds[index] = comparisonTables(selected).firstOrNull?.id;
-      _sourceOptions[index] = sourcedComparisonOptions(selected);
-      _sourceIds[index] = _sourceOptions[index].firstOrNull?.id;
-    });
+    _setProduct(index, selected);
     _compare();
   }
 
   ComparisonTable? _table(int index) {
-    final report = _reports[index];
-    if (report == null) return null;
-    return comparisonTables(report)
+    return _tables(index)
         .where((table) => table.id == _tableIds[index])
         .firstOrNull;
   }
 
   void _swap() {
     setState(() {
-      final first = _reports[0];
-      _reports[0] = _reports[1];
-      _reports[1] = first;
+      final first = _products[0];
+      _products[0] = _products[1];
+      _products[1] = first;
       final firstId = _tableIds[0];
       _tableIds[0] = _tableIds[1];
       _tableIds[1] = firstId;
@@ -389,19 +497,76 @@ class _ComparePageState extends State<ComparePage> {
 
   @override
   Widget build(BuildContext context) {
-    final both = _reports.every((report) => report != null);
+    final both = _products.every((report) => report != null);
     final theme = Theme.of(context);
-    final comparisons = compareTables(_table(0), _table(1));
+    final left = _table(0), right = _table(1);
+    final comparisons = compareTables(left, right)
+        .where(
+          (row) =>
+              row.left.value != null ||
+              row.right.value != null ||
+              row.left.conflict ||
+              row.right.conflict,
+        )
+        .toList();
+    // Keep mismatches visible. Only collapse rows with no facts on either side.
+    final paired = [
+      ...comparisons.where(
+        (row) => row.left.value != null && row.right.value != null,
+      ),
+      ...comparisons.where(
+        (row) => row.left.value == null || row.right.value == null,
+      ),
+    ];
     final sourcePair = _source(0) != null && _source(1) != null;
+    final started = _products.any((product) => product != null);
     return PageBody(
       children: [
-        Text('Compare products', style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 8),
-        const Text('Choose two products to see their nutrition side by side.'),
-        const SizedBox(height: 20),
+        if (!started)
+          const _CompareIntro()
+        else
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Text(
+                'Compare products',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Wrap(
+                spacing: 4,
+                children: [
+                  if (both)
+                    TextButton.icon(
+                      onPressed: _swap,
+                      icon: const Icon(Icons.swap_horiz),
+                      label: const Text('Swap'),
+                    ),
+                  TextButton.icon(
+                    onPressed: _clear,
+                    icon: const Icon(Icons.close),
+                    label: const Text('Clear'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        if (started && !both)
+          Text(
+            'Choose the other product to see both labels together.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        const SizedBox(height: 18),
         LayoutBuilder(
           builder: (context, constraints) {
-            final stack = MediaQuery.textScalerOf(context).scale(16) > 22;
+            final stack =
+                constraints.maxWidth < 280 ||
+                MediaQuery.textScalerOf(context).scale(16) > 22;
             final cards = [
               for (var index = 0; index < 2; index++)
                 _productCard(
@@ -428,52 +593,55 @@ class _ComparePageState extends State<ComparePage> {
         ),
         if (both) ...[
           const SizedBox(height: 20),
-          _sourcedPanel(),
-          if (!sourcePair) ...[
-            const SizedBox(height: 20),
-            _comparisonSummary(),
-            const SizedBox(height: 20),
+          if (sourcePair)
+            _sourcedPanel()
+          else if (paired.isEmpty)
+            const StatusNotice(
+              title: 'No nutrition tables',
+              message: 'No usable amounts were available. Check the packages for these values.',
+            )
+          else
             SectionCard(
-              padding: MediaQuery.sizeOf(context).width < 400 ? 16 : 24,
+              padding: MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    children: [
-                      Text(
-                        'Nutrition comparison',
-                        style: theme.textTheme.titleLarge,
-                      ),
-                      TextButton.icon(
-                        onPressed: _swap,
-                        icon: const Icon(Icons.swap_horiz),
-                        label: const Text('Swap'),
-                      ),
-                    ],
+                  Text(
+                    'Nutrition comparison',
+                    style: theme.textTheme.titleLarge,
                   ),
+                  const SizedBox(height: 6),
                   Text(
                     'Original table values',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                    style: theme.textTheme.bodySmall,
                   ),
-                  const Text(
-                    'Device comparison · matching original amounts only',
-                  ),
-                  const SizedBox(height: 8),
-                  for (final row in comparisons) ...[
+                  const SizedBox(height: 12),
+                  _comparisonSummary(),
+                  const SizedBox(height: 12),
+                  for (final row in paired) ...[
                     _comparisonRow(row),
-                    if (row.name != comparisons.last.name)
-                      const Divider(height: 24),
+                    if (row.name != paired.last.name) const Divider(height: 20),
+                  ],
+                  if (!_hasListing) ...[
+                    const Divider(height: 24),
+                    Text(
+                      _products.any(
+                            (p) =>
+                                p!.report!.confirmedComparisonObservation ==
+                                    null &&
+                                !p.report!.isHistorical,
+                          )
+                          ? 'Review this label again for a sourced comparison. These values use the original amounts on this device.'
+                          : 'A sourced comparison needs an exact public source and nutrition table for both products.',
+                      style: theme.textTheme.bodySmall,
+                    ),
                   ],
                 ],
               ),
             ),
-          ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          _declarations(expanded: paired.isEmpty && !sourcePair),
+          const SizedBox(height: 16),
           SectionCard(
             padding: 20,
             child: Row(
@@ -493,8 +661,8 @@ class _ComparePageState extends State<ComparePage> {
                       const Text(
                         'Sourced amounts use a common 100 g or 100 mL basis and the same preparation. Original values keep their printed basis. Unknown values stay unknown. Bars show relative amounts, not an overall health score.',
                       ),
-                      if (_reports.any(
-                        (report) => report?.isHistorical ?? false,
+                      if (_products.any(
+                        (product) => product?.report?.isHistorical ?? false,
                       )) ...[
                         const SizedBox(height: 8),
                         const Text(
@@ -508,14 +676,117 @@ class _ComparePageState extends State<ComparePage> {
             ),
           ),
         ] else ...[
-          const SizedBox(height: 24),
-          const StatusNotice(
-            title: 'Two labels, a clearer picture',
-            message: 'Pick a product for A and B from your library, or look one up by barcode.',
-            icon: Icons.balance_outlined,
+          const SizedBox(height: 26),
+          Text('Try a search', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 6),
+          ProductSearchIdeas(
+            onSearch: (query) =>
+                _choose(_products[0] == null ? 0 : 1, query: query),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.info_outline,
+                size: 20,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Check the flavour and pack size. Differences appear only when the label amounts can be compared.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ],
+    );
+  }
+
+  Widget _declarations({required bool expanded}) {
+    final theme = Theme.of(context);
+    Widget productColumn(int index) {
+      final product = _products[index]!;
+      final report = product.report;
+      final listing = product.listing;
+      final side = index == 0 ? 'A' : 'B';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '$side · ${product.name}',
+            style: theme.textTheme.titleMedium?.copyWith(color: _accent(side)),
+          ),
+          for (final (label, text) in [
+            (
+              'Ingredients',
+              listing?.section('ingredients') ?? report?.ingredients.text,
+            ),
+            ('Contains', listing?.section('contains') ?? report?.contains.text),
+            (
+              'May contain',
+              listing?.section('may_contain') ?? report?.mayContain.text,
+            ),
+          ]) ...[
+            const SizedBox(height: 14),
+            Text(
+              label,
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(text ?? 'Unknown', style: theme.textTheme.bodySmall),
+          ],
+        ],
+      );
+    }
+
+    return Card(
+      child: ExpansionTile(
+        initiallyExpanded: expanded,
+        key: ValueKey((_products[0]!.id, _products[1]!.id)),
+        shape: const Border(),
+        title: Text(
+          'Ingredients & allergens',
+          style: theme.textTheme.titleMedium,
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+        children: [
+          LayoutBuilder(
+            builder: (context, area) {
+              if (area.maxWidth < 580 ||
+                  MediaQuery.textScalerOf(context).scale(16) > 22) {
+                return Column(
+                  children: [
+                    productColumn(0),
+                    const Divider(height: 32),
+                    productColumn(1),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: productColumn(0)),
+                  const SizedBox(width: 28),
+                  Expanded(child: productColumn(1)),
+                ],
+              );
+            },
+          ),
+          const Divider(height: 28),
+          Text(
+            'Declarations may be incomplete or dated. Check the current pack for allergens.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
     );
   }
 
@@ -524,252 +795,320 @@ class _ComparePageState extends State<ComparePage> {
     required bool compact,
     required bool alignFooter,
   }) {
-    final report = _reports[index];
+    final product = _products[index];
+    final report = product?.report;
+    final listing = product?.listing;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final side = index == 0 ? 'A' : 'B';
-    final tables = report == null
-        ? <ComparisonTable>[]
-        : comparisonTables(report);
-    final image = report == null ? null : _productImage(report);
+    final accent = _accent(side);
+    final tables = _tables(index);
     final sources = _sourceOptions[index];
-    return SectionCard(
-      key: ValueKey('compare-product-$side'),
-      padding: compact ? 12 : 20,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              _sideBadge(side),
-              if (report != null)
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      onPressed: () => _choose(index),
-                      child: Text('Change $side'),
-                    ),
-                  ),
-                ),
-            ],
+    final useSource =
+        sources.isNotEmpty &&
+        !_hasListing &&
+        (_products[1 - index] == null || _source(1 - index) != null);
+    final open = report != null && widget.onOpenReport != null
+        ? () => widget.onOpenReport!(report)
+        : listing != null && widget.onOpenListing != null
+        ? () => widget.onOpenListing!(listing)
+        : null;
+    final dimension = product == null
+        ? (compact ? 52.0 : 72.0)
+        : (compact ? 72.0 : 104.0);
+    final metadata = [
+      if (product?.brand != null &&
+          !product!.name.toLowerCase().startsWith(product.brand!.toLowerCase()))
+        product.brand!,
+      if ((report?.variant ?? listing?.variant) case final String variant)
+        if (!product!.name.toLowerCase().contains(variant.toLowerCase()))
+          variant,
+      ?product?.quantity,
+    ].join(' · ');
+    final identity = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          product?.name ?? 'Add a label',
+          textAlign: product == null ? TextAlign.center : null,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontSize: compact ? 16 : 20,
+            fontWeight: FontWeight.w800,
+            height: 1.28,
           ),
-          const SizedBox(height: 8),
-          InkWell(
-            key: ValueKey('compare-report-$side'),
-            borderRadius: BorderRadius.circular(12),
-            onTap: report == null
-                ? () => _choose(index)
-                : widget.onOpenReport == null
-                ? null
-                : () => widget.onOpenReport!(report),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        ),
+        if (metadata.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            metadata,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+    final photo = report != null
+        ? StoredProductPhoto(report: report, size: dimension)
+        : SizedBox.square(
+            dimension: dimension,
+            child: Center(
+              child: listing?.imageUrl != null
+                  ? Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Image.network(
+                        listing!.imageUrl!,
+                        fit: BoxFit.contain,
+                        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                        semanticLabel:
+                            '${listing.name}. ${listing.imageAttribution}. ${listing.imageLicense}',
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.inventory_2_outlined),
+                      ),
+                    )
+                  : Icon(
+                      product == null
+                          ? Icons.add_circle_outline
+                          : Icons.inventory_2_outlined,
+                      color: accent,
+                      size: compact ? 38 : 48,
+                    ),
+            ),
+          );
+    return Card(
+      key: ValueKey('compare-product-$side'),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: accent.withValues(alpha: .24)),
+      ),
+      color: theme.brightness == Brightness.dark
+          ? colors.surfaceContainerLow
+          : colors.surfaceContainerLowest,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          compact ? 14 : 22,
+          compact ? 12 : 18,
+          compact ? 14 : 22,
+          compact ? 14 : 20,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox(
-                    height: compact ? 108 : 170,
-                    child: image == null
-                        ? _productPlaceholder(selected: report != null)
-                        : Image.network(
-                            image,
-                            fit: BoxFit.contain,
-                            semanticLabel:
-                                '${report!.name} product image from Open Food Facts',
-                            errorBuilder: (_, _, _) =>
-                                _productPlaceholder(selected: true),
-                            loadingBuilder: (_, child, progress) =>
-                                progress == null
-                                ? child
-                                : _productPlaceholder(
-                                    selected: true,
-                                    loading: true,
-                                  ),
-                          ),
+                Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  report?.name ?? 'Choose a product',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontSize: compact ? 15 : 20,
-                    height: 1.3,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                ),
-                if (report?.brand case final String brand) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    brand,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                  child: Text(
+                    side,
+                    style: TextStyle(
+                      color: theme.brightness == Brightness.dark
+                          ? const Color(0xff10251e)
+                          : Colors.white,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ],
+                ),
+                if (product != null)
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                        ),
+                        onPressed: () => _choose(index),
+                        child: Text('Change $side'),
+                      ),
+                    ),
+                  ),
               ],
             ),
-          ),
-          if (report != null) ...[
-            const SizedBox(height: 12),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
-              ),
+            InkWell(
+              key: ValueKey('compare-report-$side'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: product == null ? () => _choose(index) : open,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: compact || product == null || !alignFooter
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(child: photo),
+                          const SizedBox(height: 8),
+                          identity,
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          photo,
+                          const SizedBox(width: 14),
+                          Expanded(child: identity),
+                        ],
+                      ),
+              ),
+            ),
+            if (alignFooter) const Spacer(),
+            if (product != null) ...[
+              const Divider(height: 22),
+              Text(
+                listing != null
+                    ? 'Website listing'
+                    : report!.isHistorical
+                    ? 'Catalogue facts'
+                    : 'Current label',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: accent,
+                  fontWeight: FontWeight.w700,
                 ),
-                child: Text(
-                  report.isHistorical ? 'Catalogue facts' : 'Current label',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                (useSource
+                        ? _source(index)?.basisLabel
+                        : _table(index)?.label) ??
+                    'Nutrition table unavailable',
+                style: theme.textTheme.bodySmall,
+              ),
+              if (useSource && sources.length > 1) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'source-$index:${product.id}:${_sourceIds[index]}',
                   ),
+                  initialValue: _sourceIds[index],
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Source & table',
+                  ),
+                  itemHeight: null,
+                  selectedItemBuilder: (_) => [
+                    for (final source in sources)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          source.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  items: [
+                    for (final source in sources)
+                      DropdownMenuItem(
+                        value: source.id,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(source.label),
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    setState(() => _sourceIds[index] = value);
+                    _compare();
+                  },
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _source(index)?.basisLabel ??
-                  _table(index)?.label ??
-                  'Nutrition table unavailable',
-              style: theme.textTheme.bodySmall,
-            ),
-            if (sources.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey(
-                  'source-$index:${report.id}:${_sourceIds[index]}',
+              ] else if (!useSource && tables.length > 1) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('$index:${product.id}:${_tableIds[index]}'),
+                  initialValue: _tableIds[index],
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: 'Table for $side'),
+                  itemHeight: null,
+                  items: [
+                    for (final table in tables)
+                      DropdownMenuItem(
+                        value: table.id,
+                        child: Text(
+                          table.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _tableIds[index] = value),
                 ),
-                initialValue: _sourceIds[index],
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Source & table'),
-                itemHeight: null,
-                selectedItemBuilder: (_) => [
-                  for (final source in sources)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        source.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+              ],
+              Theme(
+                data: theme.copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 8),
+                  title: Text(
+                    'Label details',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  children: [
+                    if (report != null) ...[
+                      Text(report.basisLabel, style: theme.textTheme.bodySmall),
+                      if (useSource)
+                        Text(
+                          _source(index)!.label,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      for (final source in report.sourceLabels)
+                        Text(source, style: theme.textTheme.bodySmall),
+                    ] else if (listing != null) ...[
+                      Text(
+                        '${listing.provider} · ${listing.retrievedAt.split('T').first}',
                       ),
-                    ),
-                ],
-                items: [
-                  for (final source in sources)
-                    DropdownMenuItem(
-                      value: source.id,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(source.label),
+                      SelectableText(
+                        listing.sourceUrl,
+                        style: theme.textTheme.bodySmall,
                       ),
-                    ),
-                ],
-                onChanged: (value) {
-                  setState(() => _sourceIds[index] = value);
-                  _compare();
-                },
-              ),
-            ] else if (tables.length > 1) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('$index:${report.id}:${_tableIds[index]}'),
-                initialValue: _tableIds[index],
-                isExpanded: true,
-                decoration: InputDecoration(labelText: 'Table for $side'),
-                items: [
-                  for (final table in tables)
-                    DropdownMenuItem(
-                      value: table.id,
-                      child: Text(
-                        table.label,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (value) => setState(() => _tableIds[index] = value),
+                    ],
+                  ],
+                ),
               ),
             ],
-            Theme(
-              data: theme.copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 8),
-                title: Text('Label details', style: theme.textTheme.bodySmall),
-                children: [
-                  Text(report.basisLabel, style: theme.textTheme.bodySmall),
-                  const SizedBox(height: 4),
-                  for (final source in report.sourceLabels)
-                    Text(source, style: theme.textTheme.bodySmall),
-                ],
+            if (product == null) ...[
+              const SizedBox(height: 16),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: theme.brightness == Brightness.dark
+                      ? const Color(0xff10251e)
+                      : Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 12,
+                  ),
+                ),
+                onPressed: () => _choose(index),
+                child: Text('Choose $side'),
               ),
-            ),
+            ] else if (open != null)
+              TextButton(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: open,
+                child: Text('Open report $side'),
+              ),
           ],
-          if (alignFooter) const Spacer(),
-          if (report == null) ...[
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () => _choose(index),
-              child: Text('Choose $side'),
-            ),
-          ],
-          if (report != null && widget.onOpenReport != null)
-            TextButton(
-              onPressed: () => widget.onOpenReport!(report),
-              child: Text('Open report $side'),
-            ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _productPlaceholder({bool selected = false, bool loading = false}) =>
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.primaryContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Center(
-          child: loading
-              ? const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FeatureIcon(selected ? 'leaf' : 'barcode', size: 36),
-                    const SizedBox(height: 8),
-                    Text(
-                      selected ? 'No product photo' : 'Add a label',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-        ),
-      );
-
-  Widget _sideBadge(String side) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: 32,
-      height: 32,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: side == 'A'
-            ? scheme.surfaceContainerHighest
-            : scheme.primaryContainer,
-      ),
-      child: Text(side, style: const TextStyle(fontWeight: FontWeight.w700)),
-    );
+  Color _accent(String side) {
+    final theme = Theme.of(context);
+    if (side == 'A') return theme.colorScheme.primary;
+    return theme.brightness == Brightness.dark
+        ? const Color(0xffa8cafd)
+        : const Color(0xff345a86);
   }
 
   Widget _comparisonSummary() {
@@ -778,77 +1117,45 @@ class _ComparePageState extends State<ComparePage> {
     final right = _table(1);
     final compatible =
         left != null && right != null && left.compatibleWith(right);
-    final title = left == null || right == null
+    final title = _hasListing
+        ? 'Dated website information'
+        : left == null || right == null
         ? 'More label information needed'
         : compatible
         ? 'Matching label amounts'
         : 'Different label amounts';
-    final body = compatible
+    final body = _hasListing
+        ? 'Check the pack and table basis. Website values are shown as listed, without calculated differences.'
+        : compatible
         ? left.label
-        : 'Choose matching amounts and preparation to compare. Each original value stays visible below.';
-    return Card(
-      color: theme.colorScheme.primaryContainer.withValues(alpha: .45),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: theme.textTheme.titleLarge),
-                      const SizedBox(height: 8),
-                      Text(body, style: theme.textTheme.bodyMedium),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
+        : 'Choose matching amounts and preparation to compare.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: theme.colorScheme.primary,
+          ),
         ),
-      ),
+        Text(body, style: theme.textTheme.bodySmall),
+      ],
     );
   }
 
   Widget _sourcedPanel() {
     final result = _sourced;
-    final hasSources = _source(0) != null && _source(1) != null;
     return SectionCard(
       key: const Key('sourced-comparison'),
-      padding: 20,
+      padding: MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Sourced comparison',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              if (hasSources)
-                TextButton.icon(
-                  onPressed: _swap,
-                  icon: const Icon(Icons.swap_horiz),
-                  label: const Text('Swap'),
-                ),
-            ],
+          Text(
+            'Sourced comparison',
+            style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 8),
-          if (!hasSources)
-            Text(
-              _reports.any(
-                    (report) =>
-                        report != null &&
-                        !report.isHistorical &&
-                        report.confirmedComparisonObservation == null,
-                  )
-                  ? 'Review this label again to compare its amounts. Original values remain below.'
-                  : 'An exact public source and nutrition table are needed for each product. Original values remain below.',
-            ),
           if (_comparing) const BusyNotice('Comparing sourced amounts…'),
           if (_comparisonError != null) ...[
             Text(_comparisonError!),
@@ -924,8 +1231,13 @@ class _ComparePageState extends State<ComparePage> {
 
   Widget _comparisonRow(NutritionComparison row) {
     final theme = Theme.of(context);
-    final labels = {
-      'sugars': 'Sugar',
+    const labels = {
+      'sugars': 'Total sugars',
+      'sugar_unspecified': 'Sugar (type unspecified)',
+      'trans_fat': 'Trans fat',
+      'cholesterol': 'Cholesterol',
+      'calcium': 'Calcium',
+      'iron': 'Iron',
       'added_sugars': 'Added sugar',
       'fibre': 'Fibre',
       'protein': 'Protein',
@@ -941,43 +1253,57 @@ class _ComparePageState extends State<ComparePage> {
       row.left.value ?? 0,
       row.right.value ?? 0,
     ].fold<double>(0, (a, b) => a > b ? a : b);
-    final icon = switch (row.name) {
-      'protein' => 'dumbbell',
-      'fibre' => 'leaf',
-      'energy' => 'fire',
-      _ => 'document-text',
-    };
     final heading = Row(
       children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainer,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: FeatureIcon(icon, size: 24),
+        Icon(
+          switch (row.name) {
+            'sugars' || 'added_sugars' => Icons.view_in_ar_outlined,
+            'energy' => Icons.local_fire_department_outlined,
+            'protein' => Icons.fitness_center_outlined,
+            'fat' ||
+            'saturated_fat' ||
+            'trans_fat' => Icons.water_drop_outlined,
+            'fibre' ||
+            'carbohydrates' ||
+            'carbohydrates_total' => Icons.grass_outlined,
+            _ => Icons.scatter_plot_outlined,
+          },
+          size: 19,
+          color: theme.colorScheme.onSurfaceVariant,
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
           child: Text(
-            labels[row.name] ?? row.name,
-            style: theme.textTheme.titleMedium,
+            labels[row.name] ?? row.name.replaceAll('_', ' '),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
     );
-    final amounts = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: _amount('A', row.left, row.difference != null, maximum),
-        ),
-        const SizedBox(width: 20),
-        Expanded(
-          child: _amount('B', row.right, row.difference != null, maximum),
-        ),
-      ],
-    );
+    final stackAmounts = MediaQuery.textScalerOf(context).scale(16) > 22;
+    final amounts = stackAmounts
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _amount('A', row.left, row.difference != null, maximum),
+              const SizedBox(height: 12),
+              _amount('B', row.right, row.difference != null, maximum),
+            ],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _amount('A', row.left, row.difference != null, maximum),
+              ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: _amount('B', row.right, row.difference != null, maximum),
+              ),
+            ],
+          );
     return Semantics(
       container: true,
       child: Padding(
@@ -1005,16 +1331,17 @@ class _ComparePageState extends State<ComparePage> {
                   const SizedBox(height: 12),
                   amounts,
                 ],
-                const SizedBox(height: 8),
-                Padding(
-                  padding: EdgeInsets.only(left: wide ? 220 : 0),
-                  child: Text(
-                    row.summary,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                if (!_hasListing) const SizedBox(height: 6),
+                if (!_hasListing)
+                  Padding(
+                    padding: EdgeInsets.only(left: wide ? 220 : 0),
+                    child: Text(
+                      row.summary,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ),
               ],
             );
           },
@@ -1033,8 +1360,11 @@ class _ComparePageState extends State<ComparePage> {
     children: [
       Text(
         '$side · ${value.label}',
-        style: Theme.of(context).textTheme.bodyLarge
-            ?.copyWith(fontWeight: FontWeight.w700),
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: _accent(side),
+          fontFeatures: const [FontFeature.tabularFigures()],
+          fontWeight: FontWeight.w700,
+        ),
       ),
       if (compatible && value.value != null) ...[
         const SizedBox(height: 8),
@@ -1044,9 +1374,7 @@ class _ComparePageState extends State<ComparePage> {
             child: LinearProgressIndicator(
               minHeight: 9,
               value: maximum == 0 ? 0 : value.value! / maximum,
-              color: side == 'A'
-                  ? Theme.of(context).colorScheme.onSurfaceVariant
-                  : Theme.of(context).colorScheme.primary,
+              color: _accent(side),
               backgroundColor: Theme.of(context)
                   .colorScheme
                   .surfaceContainerHighest,
@@ -1056,207 +1384,94 @@ class _ComparePageState extends State<ComparePage> {
       ],
     ],
   );
-
-  String? _productImage(ProductReport report) {
-    final url = _map(
-      _map(
-        _map(_map(report.raw['resolved'])['off_snapshot'])['details'],
-      )['image'],
-    )['url'];
-    if (url is! String ||
-        !RegExp(
-          r'^https://images\.openfoodfacts\.org/images/products/[0-9/]+/front_[a-z]{2,3}\.[0-9]+\.(?:200|400)\.jpg$',
-        ).hasMatch(url)) {
-      return null;
-    }
-    return url;
-  }
 }
 
-class _ProductPicker extends StatefulWidget {
-  const _ProductPicker({
-    required this.store,
-    required this.repository,
-    required this.side,
-    required this.sessionReports,
-  });
-  final LocalStore store;
-  final UnlabelRepository repository;
-  final String side;
-  final List<ProductReport> sessionReports;
-  @override
-  State<_ProductPicker> createState() => _ProductPickerState();
-}
-
-class _ProductPickerState extends State<_ProductPicker> {
-  final _barcode = TextEditingController();
-  final _form = GlobalKey<FormState>();
-  List<LocalReport> _items = [];
-  bool _loading = true;
-  bool _fetching = false;
-  String? _error;
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
+class _CompareIntro extends StatelessWidget {
+  const _CompareIntro();
 
   @override
-  void dispose() {
-    _barcode.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    if (mounted) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    try {
-      final saved = await widget.store.saved();
-      final history = await widget.store.history();
-      final seen = <String>{};
-      final liveReports = {
-        for (final report in widget.sessionReports) report.id: report,
-      };
-      if (mounted) {
-        setState(
-          () => _items = [...saved, ...history]
-              .where((item) => seen.add(item.id))
-              .map((item) {
-                // Match the exact stored report, never just its barcode. Clearing
-                // both lists also removes access to session confirmations.
-                final candidate = liveReports[item.id];
-                final live =
-                    candidate != null &&
-                        jsonEncode(candidate.raw) == jsonEncode(item.report.raw)
-                    ? candidate
-                    : null;
-                return live == null
-                    ? item
-                    : LocalReport(
-                        id: item.id,
-                        report: live,
-                        storedAt: item.storedAt,
-                      );
-              })
-              .toList(),
-        );
-      }
-    } on AppFailure catch (error) {
-      if (mounted) setState(() => _error = error.userMessage);
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'Your library could not be read. You can still look up a barcode.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _lookup() async {
-    if (_fetching || !_form.currentState!.validate()) return;
-    setState(() {
-      _fetching = true;
-      _error = null;
-    });
-    try {
-      final report = await widget.repository.loadReport(_barcode.text.trim());
-      if (mounted) Navigator.pop(context, report);
-    } on AppFailure catch (error) {
-      if (mounted) setState(() => _error = error.userMessage);
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'The product could not be loaded. Please try again.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _fetching = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Choose product ${widget.side}'),
-    content: SizedBox(
-      width: 460,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Form(
-              key: _form,
-              child: TextFormField(
-                controller: _barcode,
-                keyboardType: TextInputType.number,
-                maxLength: 14,
-                decoration: const InputDecoration(labelText: 'Product barcode'),
-                validator: (value) =>
-                    RegExp(r'^(?:[0-9]{8}|[0-9]{12,14})$')
-                        .hasMatch(value?.trim() ?? '')
-                    ? null
-                    : 'Enter an 8, 12, 13 or 14 digit barcode.',
-                onFieldSubmitted: (_) => _lookup(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _fetching ? null : _lookup,
-              icon: _fetching
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : FeatureIcon(
-                      'barcode',
-                      color: Theme.of(context).colorScheme.onPrimary,
-                    ),
-              label: Text(_fetching ? 'Looking up…' : 'Look up barcode'),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
-            const SizedBox(height: 24),
-            Text(
-              'Your saved and recent products',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            if (_loading)
-              const BusyNotice('Loading your library…')
-            else if (_items.isEmpty) ...[
-              const SizedBox(height: 12),
-              const Text('Your library is empty. Look up a barcode above.'),
-            ] else
-              for (final item in _items)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(item.report.name),
-                  subtitle: Text(item.report.basisLabel),
-                  trailing: const Icon(Icons.add_circle_outline),
-                  onTap: _fetching
-                      ? null
-                      : () => Navigator.pop(context, item.report),
-                ),
-          ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, area) {
+      final theme = Theme.of(context);
+      final compact = area.maxWidth < 560;
+      final large = MediaQuery.textScalerOf(context).scale(16) > 20;
+      final art = Image.asset(
+        'assets/artwork/compare-packets.webp',
+        width: compact
+            ? area.maxWidth * .38
+            : (area.maxWidth * .36).clamp(180, 320),
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+      );
+      final title = Text(
+        'Compare products',
+        style: theme.textTheme.headlineLarge?.copyWith(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+          fontSize: compact ? 26 : 36,
+          height: 1.12,
+          letterSpacing: -.7,
         ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-    ],
+      );
+      final description = Text(
+        'Search by name, brand or barcode, or choose from your library.',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: const Color(0xffdef4e9),
+          height: 1.45,
+          fontSize: compact ? 14 : 17,
+        ),
+      );
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xff0c4239), Color(0xff16604e), Color(0xff287663)],
+          ),
+        ),
+        child: Padding(
+          padding: compact
+              ? const EdgeInsets.fromLTRB(20, 18, 14, 20)
+              : const EdgeInsets.fromLTRB(32, 24, 24, 24),
+          child: compact || large
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (large)
+                      title
+                    else
+                      Row(
+                        children: [
+                          Expanded(child: title),
+                          art,
+                        ],
+                      ),
+                    const SizedBox(height: 12),
+                    description,
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          title,
+                          const SizedBox(height: 14),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 400),
+                            child: description,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    art,
+                  ],
+                ),
+        ),
+      );
+    },
   );
 }

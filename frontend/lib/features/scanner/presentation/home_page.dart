@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/models/app_failure.dart';
+import '../../../core/models/comparison_product.dart';
 import '../../../core/models/product_report.dart';
 import '../../../core/storage/local_store.dart';
 import '../domain/insight_catalogue.dart';
@@ -408,6 +409,7 @@ class _ScanHero extends StatelessWidget {
                 backgroundColor: dark ? theme.colorScheme.surface : null,
                 foregroundColor: dark ? theme.colorScheme.onSurface : null,
                 textStyle: TextStyle(
+                  fontFamily: 'Inter',
                   fontSize: desktop
                       ? 22
                       : compact
@@ -1123,7 +1125,7 @@ class _RecentRow extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              StoredProductPhoto(report: item.report, size: desktop ? 104 : 76),
+              StoredProductPhoto(report: item.report, size: desktop ? 104 : 60),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -1131,8 +1133,6 @@ class _RecentRow extends StatelessWidget {
                   children: [
                     Text(
                       item.report.name,
-                      maxLines: desktop ? 3 : null,
-                      overflow: desktop ? TextOverflow.ellipsis : null,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontSize: desktop ? 17 : null,
                       ),
@@ -1142,12 +1142,22 @@ class _RecentRow extends StatelessWidget {
                       [
                         if (item.report.brand?.isNotEmpty ?? false)
                           item.report.brand!,
+                        ?item.report.quantity,
                         item.report.basisLabel,
                       ].join(' · '),
-                      style: theme.textTheme.bodyMedium?.copyWith(
+                      style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    if (AppShellScope.maybeOf(context)?.onCompare
+                        case final compare?)
+                      TextButton.icon(
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        onPressed: () =>
+                            compare(ComparisonProduct.report(item.report)),
+                        icon: const Icon(Icons.compare_arrows),
+                        label: const Text('Compare'),
+                      ),
                   ],
                 ),
               ),

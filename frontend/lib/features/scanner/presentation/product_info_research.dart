@@ -20,6 +20,7 @@ class _ResearchContent extends StatelessWidget {
     return ProductResultsLayout(
       main: [
         ResultsIdentityCard(
+          comparison: ComparisonProduct.listing(product),
           name: product.name,
           brand: product.brand,
           variant: product.variant,
@@ -32,7 +33,11 @@ class _ResearchContent extends StatelessWidget {
         const SizedBox(height: 16),
         ResultsSummaryCard(
           count: product.tables.fold<int>(
-            0,
+            [
+              'ingredients',
+              'contains',
+              'may_contain',
+            ].where((field) => product.section(field) != null).length,
             (count, table) =>
                 count +
                 (table['rows'] as List)
@@ -90,8 +95,11 @@ class _ResearchContent extends StatelessWidget {
             ),
           ],
         ),
-        const StudioSectionTitle(StudioSection.nutrition, 'Nutrition snapshot'),
-        if (product.tables.isNotEmpty)
+        if (product.tables.isNotEmpty) ...[
+          const StudioSectionTitle(
+            StudioSection.nutrition,
+            'Nutrition snapshot',
+          ),
           ResultsNutrientGrid(
             rows: (product.tables.first['rows'] as List)
                 .map((row) => Map<String, dynamic>.from(row as Map))
@@ -101,17 +109,21 @@ class _ResearchContent extends StatelessWidget {
               product.tables.first['preparation'],
             ),
           ),
-        const StudioSectionTitle(
-          StudioSection.nutrition,
-          'Full nutrition tables',
-        ),
+          const StudioSectionTitle(
+            StudioSection.nutrition,
+            'Full nutrition tables',
+          ),
+        ] else
+          const StudioSectionTitle(StudioSection.nutrition, 'Nutrition'),
         SectionCard(
           padding: 16,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (product.tables.isEmpty)
-                const Text('Nutrition table unavailable.'),
+                const Text(
+                  'This source has no usable nutrition table. Check the pack for amounts.',
+                ),
               for (final table in product.tables) ...[
                 Text(
                   basisDescription(table['basis'], table['preparation']),
@@ -122,6 +134,8 @@ class _ResearchContent extends StatelessWidget {
                   'packaging' => 'Recorded package table',
                   _ => 'Manufacturer declaration',
                 }, style: theme.textTheme.bodySmall),
+                if (table['basis']['description'] case final String details?)
+                  Text(details),
                 _provenance(table['provenance'] as JsonMap, theme),
                 const SizedBox(height: 8),
                 for (final row in table['rows'] as List)
@@ -149,7 +163,6 @@ class _ResearchContent extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 16),
               Text(
                 '${researchProviderLabel(product.provider)} · collected ${_day(product.retrievedAt)}',
                 style: theme.textTheme.bodySmall,
@@ -181,6 +194,7 @@ class _ResearchContent extends StatelessWidget {
           contains: product.section('contains'),
           mayContain: product.section('may_contain'),
         ),
+        const SizedBox(height: 12),
         SectionCard(
           padding: 16,
           child: Column(
@@ -191,7 +205,7 @@ class _ResearchContent extends StatelessWidget {
                 ('contains', 'Contains'),
                 ('may_contain', 'May contain'),
               ]) ...[
-                SectionTitle(title),
+                SectionTitle(title, topSpacing: key == 'ingredients' ? 0 : 16),
                 _selectable(
                   product.section(key) ?? 'Not declared in this source',
                 ),

@@ -23,6 +23,40 @@ class _Repository extends UnlabelRepository {
   _Repository() : super(baseUrl: 'https://example.test');
   Future<ProductReport> Function(String)? loader;
   final calls = <String>[];
+  final fallbackCalls = <String>[];
+  @override
+  Future<List<ResearchedCandidate>> researchByBarcode(String code) async {
+    fallbackCalls.add(code);
+    return const [];
+  }
+
+  @override
+  Future<ResearchSearchPage> searchResearch(
+    String query, {
+    String? cursor,
+  }) async => ResearchSearchPage.empty();
+  @override
+  Future<SearchPage> search(String query, {String? cursor}) async {
+    expect(query, 'oats');
+    return SearchPage.fromJson({
+      'schema_version': '1',
+      'search_version': 'catalogue-search-v1',
+      'status': 'ready',
+      'normalized_query': query,
+      'warnings': [],
+      'candidates': [
+        {
+          'source_id': 'fixture',
+          'identity': {
+            'barcode': '0123456789012',
+            'name': 'Catalogue oats',
+            'quantity_text': '200 g',
+          },
+        },
+      ],
+    });
+  }
+
   @override
   Future<ProductReport> loadReport(String barcode) async {
     calls.add(barcode);
@@ -106,6 +140,29 @@ Future<void> _pick(WidgetTester tester, String side, String product) async {
 }
 
 void main() {
+  testWidgets('pick a catalogue product by name and clear the pair', (
+    tester,
+  ) async {
+    final store = LocalStore(preferences: _MemoryPreferences());
+    await store.save(_current());
+    final repository = _Repository();
+    addTearDown(repository.close);
+    await tester.pumpWidget(_screen(store, repository));
+    await tester.pumpAndSettle();
+    await _pick(tester, 'A', 'Oats A');
+    await _tapVisible(tester, find.text('Choose B'));
+    await tester.enterText(find.byType(TextFormField), 'oats');
+    await tester.pumpAndSettle();
+    await _tapVisible(tester, find.text('Search catalogue'));
+    await _tapVisible(tester, find.text('Catalogue oats'));
+    expect(repository.calls, ['0123456789012']);
+    expect(find.text('Barcode oats'), findsOneWidget);
+    await _tapVisible(tester, find.text('Clear'));
+    expect(find.text('Choose A'), findsOneWidget);
+    expect(find.text('Choose B'), findsOneWidget);
+    expect(find.text('Barcode oats'), findsNothing);
+  });
+
   test('compares original serving values without normalized substitution', () {
     final a = _current();
     final b = _current(name: 'Oats B', sugar: 9);
@@ -299,6 +356,7 @@ void main() {
       await tester.pumpAndSettle();
       await _tapVisible(tester, find.text('Choose A'));
       await tester.enterText(find.byType(TextFormField), '123');
+      await tester.pump();
       await _tapVisible(tester, find.text('Look up barcode'));
       expect(repository.calls, isEmpty);
       expect(
@@ -306,8 +364,10 @@ void main() {
         findsOneWidget,
       );
       await tester.enterText(find.byType(TextFormField), '0123456789012');
+      await tester.pump();
       await _tapVisible(tester, find.text('Look up barcode'));
       expect(repository.calls, ['0123456789012']);
+      expect(repository.fallbackCalls, ['0123456789012']);
       expect(find.text('No product found for this barcode.'), findsOneWidget);
       repository.loader = (_) async => _current(name: 'Barcode oats');
       await _tapVisible(tester, find.text('Look up barcode'));
@@ -373,6 +433,7 @@ void main() {
       repository.loader = (_) => pending.future;
       await _tapVisible(tester, find.text('Choose B'));
       await tester.enterText(find.byType(TextFormField), '0123456789012');
+      await tester.pump();
       await tester.tap(find.text('Look up barcode'));
       await tester.pump();
       expect(find.text('Looking up…'), findsOneWidget);
@@ -511,10 +572,7 @@ void main() {
         ),
         findsNothing,
       );
-      expect(
-        find.descendant(of: protein, matching: find.text('A · Unknown')),
-        findsOneWidget,
-      );
+      expect(protein, findsNothing, reason: 'Neither label includes protein.');
       expect(find.text('Matching label amounts'), findsOneWidget);
       expect(find.textContaining('/100'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -541,6 +599,10 @@ void main() {
       await _pick(tester, 'A', 'Oats A');
       await _pick(tester, 'B', 'Oats B');
       expect(find.byType(LinearProgressIndicator), findsNothing);
+      if (right.name == 'Oats B' &&
+          comparisonTables(right).first.values['sugars']?.value == null) {
+        expect(find.text('B · Unknown'), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     }

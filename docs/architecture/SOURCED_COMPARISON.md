@@ -1,14 +1,36 @@
 # Sourced nutrient comparison v1
 
-Current backend **v0.12.0** preserves this contract and frontend **v0.7.0+11**
-consumes exact selected source tables through its comparison view. The server
-integration was introduced in frontend v0.4.0+5. Research website observations
-and unverified extraction are not silently promoted to comparison sources.
-
-Backend v0.8.0 adds `POST /v1/reports/compare` as an independent read-only contract.
+Backend v0.8.0 introduced `POST /v1/reports/compare` as a read-only contract.
 It preserves `label-report-v1`, private account sync and earlier public response
 shapes. The implementation is in `backend/app/comparison/`; its exported schemas
 and examples are listed in the [contracts guide](../../contracts/README.md).
+
+## Choosing products in Flutter
+
+Compare opens with the selected report or dated listing in A. While Compare is
+active, adding a different product from a report keeps a filled A and sets B.
+The picker rejects a duplicate report or listing ID. Swap moves the selected
+tables and sources with their products. Clear resets both slots.
+
+Either slot filters saved and recent reports as the user types. Submitting a
+name or brand searches the barcode catalogue and dated website listings, with
+separate result groups and pagination. A barcode first requests a report. Only
+`not_found` triggers a search for exact barcode matches marked `exact_sku`,
+which the user can select. Editing the query invalidates pending results.
+
+- Two eligible sources use the server contract below. A failed request leaves
+  the error visible and offers a retry.
+- For reports without a pair of eligible sources, the device can subtract known,
+  unconflicted amounts only when the basis kind, measured quantity, preparation
+  and nutrient unit match. It performs no rescaling.
+- A website listing on either side makes the pair reference-only. Preserve
+  original units, qualifiers and conflicts. Show the provider, retrieval date
+  and URL under Label details. Skip the comparison request, differences and bars.
+  Unverified extraction cannot establish a confirmed comparison source.
+
+Keep Ingredients, Contains and May contain separate. Missing declarations
+remain unknown. If neither product has a table, show the missing-table notice
+and expand the declarations instead of drawing empty nutrient rows.
 
 ## Inputs and source resolution
 

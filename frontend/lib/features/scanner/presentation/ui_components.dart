@@ -322,3 +322,30 @@ class SectionTitle extends StatelessWidget {
     ),
   );
 }
+
+/// Explicit shortcuts only. A suggestion starts a search, never a selection.
+class ProductSearchIdeas extends StatelessWidget {
+  const ProductSearchIdeas({required this.onSearch, super.key});
+  final ValueChanged<String> onSearch;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 4,
+    children: [
+      for (final query in const [
+        'Maggi',
+        'Biscuits',
+        'Chips',
+        'Kurkure',
+        'Tea',
+        'Cola',
+      ])
+        ActionChip(
+          avatar: const Icon(Icons.search, size: 18),
+          label: Text(query),
+          onPressed: () => onSearch(query),
+        ),
+    ],
+  );
+}

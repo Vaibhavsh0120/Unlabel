@@ -155,3 +155,9 @@ Commit the new public batch directory and pointer after hosted verification.
 To restore an earlier snapshot, import its directory using `import_research`
 with the currently active SHA as `expected_base_sha`, verify lookup and update
 the tracked pointer. Do not delete historical source evidence.
+
+The [December research batches](../../data/catalogue/research-batches/README.md)
+add dated Indian grocery listings. Barcode evidence can come from a retailer
+EAN, a package image with a decoded EAN, or a second listing with the same
+brand, variant and size. Unresolved matches remain searchable by name.
+Search and Compare distinguish dated amounts from confirmed package data.

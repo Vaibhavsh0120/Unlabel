@@ -400,7 +400,19 @@ class UnlabelRepository {
     String query, {
     String? cursor,
   }) async {
-    final text = query.trim();
+    // Let the bulk search try the literal query. The smaller listing index
+    // requires the spelling on the pack and does not expand common variants.
+    final text = query
+        .trim()
+        .replaceAll(RegExp(r'\bmaggie\b', caseSensitive: false), 'maggi')
+        .replaceAll(
+          RegExp(r'\b(?:biskit|bus[c]?uit|busicut)s?\b', caseSensitive: false),
+          'biscuit',
+        )
+        .replaceAll(
+          RegExp(r'^(?:cold|soft) drinks?$', caseSensitive: false),
+          'cola',
+        );
     if (text.length < 2 || text.length > 128) {
       throw const AppFailure(
         'invalid_input',
@@ -417,7 +429,7 @@ class UnlabelRepository {
         await _request(
           'GET',
           '/v1/researched/products/search',
-          query: {'q': text, 'limit': '10', 'cursor': ?cursor},
+          query: {'q': text, 'limit': '20', 'cursor': ?cursor},
         ),
       ),
       cacheable: (page) => page.status != 'unavailable',

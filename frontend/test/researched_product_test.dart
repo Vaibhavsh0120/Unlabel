@@ -7,9 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:unlabel/app/unlabel_theme.dart';
+import 'package:unlabel/core/models/comparison_product.dart';
+import 'package:unlabel/core/storage/local_store.dart';
 import 'package:unlabel/core/network/unlabel_repository.dart';
 import 'package:unlabel/features/scanner/presentation/product_search_page.dart';
 import 'package:unlabel/features/scanner/presentation/product_info_page.dart';
+import 'package:unlabel/features/scanner/presentation/compare_page.dart';
 
 String _id(String letter) => List.filled(64, letter).join();
 JsonMap _source({String provider = 'retailer'}) => {
@@ -203,6 +206,7 @@ JsonMap _metadata({bool research = true, bool labels = true}) => {
 class _Repository extends UnlabelRepository {
   _Repository() : super(baseUrl: 'https://example.test');
   Future<SearchPage> Function(String, String?)? off;
+  bool noTables = false;
   Future<ResearchSearchPage> Function(String, String?)? research;
   final offCursors = <String?>[], researchCursors = <String?>[];
   @override
@@ -226,7 +230,9 @@ class _Repository extends UnlabelRepository {
 
   @override
   Future<ResearchedProduct> loadResearchProduct(String entryId) async =>
-      ResearchedProduct.fromJson(_detail(id: entryId));
+      ResearchedProduct.fromJson(
+        noTables ? _tea(entryId) : _detail(id: entryId),
+      );
   @override
   Future<ProductReport> loadReport(String barcode) async =>
       ProductReport.fromJson(
@@ -253,7 +259,145 @@ Future<void> _query(WidgetTester tester, String value) async {
   await tester.pump();
 }
 
+JsonMap _tea(String id) {
+  final value = _detail(id: id, name: 'Tea ${id[0]}');
+  value['observation']['nutrition']['direct_tables'] = [];
+  value['observation']['nutrition']['availability'] = 'missing';
+  value['observation']['sections']['ingredients']['text'] =
+      'Tea leaves ${id[0]}';
+  return value;
+}
+
+class _Preferences implements PreferencesAdapter {
+  @override
+  Future<String?> read(String key) async => null;
+  @override
+  Future<void> write(String key, String value) async {}
+  @override
+  Future<void> remove(String key) async {}
+}
+
 void main() {
+  test(
+    'detailed listings come first and preserve server order within each group',
+    () {
+      final page = _researchJson('Unspecified');
+      (page['candidates'] as List).addAll(<JsonMap>[
+        _candidate(
+          _id('b'),
+          'Detailed B',
+        )..addAll({'ingredients_available': true, 'nutrition_available': true}),
+        _candidate(
+          _id('c'),
+          'Detailed C',
+        )..addAll({'ingredients_available': true, 'nutrition_available': true}),
+        _candidate(_id('d'), 'Tea')..addAll({'ingredients_available': true}),
+      ]);
+      page['matched_count'] = 4;
+      final results = ResearchSearchPage.fromJson(page).candidates;
+      expect(results.map((item) => item.name), [
+        'Detailed B',
+        'Detailed C',
+        'Tea',
+        'Unspecified',
+      ]);
+      expect(results.first.coverage, 'Nutrition & ingredients');
+      expect(results[2].coverage, 'Ingredients');
+      expect(results.last.coverage, isNull);
+    },
+  );
+  test(
+    'published research snapshot and its images can be read by the client',
+    () {
+      const base = '../data/catalogue/research-batches';
+      final pointer =
+          jsonDecode(File('$base/current.json').readAsStringSync()) as JsonMap;
+      final path = '$base/${pointer['snapshot_sha256']}';
+      final images = jsonDecode(
+        File('$path/image_sources.json').readAsStringSync(),
+      ) as JsonMap;
+      final byId = {
+        for (final item in images['images'] as List)
+          item['observation_id']: item,
+      };
+      final decoded = gzip.decode(
+        File('$path/observations.jsonl.gz').readAsBytesSync(),
+      );
+      final records = const LineSplitter().convert(utf8.decode(decoded));
+      for (final line in records) {
+        final record = jsonDecode(line) as JsonMap;
+        final id = record['observation_id'];
+        final product = ResearchedProduct.fromJson({
+          'schema_version': '1',
+          'status': 'found',
+          'entry_id': id,
+          'observation': record,
+          'image': byId[id],
+          'conflict_fields': [],
+          'warnings': [],
+        });
+        expect(product.imageUrl, byId[id]?['url'], reason: id);
+        expect(
+          listingTables(product).length,
+          product.tables.length,
+          reason: id,
+        );
+      }
+      expect(records.length, greaterThan(243));
+    },
+  );
+  testWidgets('name search can compare two ingredient-only listings', (
+    tester,
+  ) async {
+    final repository = _Repository()..noTables = true;
+    addTearDown(repository.close);
+    repository.research = (q, cursor) async =>
+        ResearchSearchPage.fromJson(_researchJson('Tea b', id: _id('b')));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ComparePage(
+            repository: repository,
+            store: LocalStore(preferences: _Preferences()),
+            initialProduct: ComparisonProduct.listing(
+              ResearchedProduct.fromJson(_tea(_id('a'))),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose B'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'Tea');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search catalogue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tea b'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tea leaves a'), findsOneWidget);
+    expect(find.text('Tea leaves b'), findsOneWidget);
+    expect(find.byKey(const Key('compare-nutrient-protein')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  test('website rows retain qualifiers and conflicts without arithmetic', () {
+    final record = _detail();
+    final conflict = listingTables(ResearchedProduct.fromJson(record)).single;
+    expect(conflict.values['sugars']!.conflict, isTrue);
+    expect(conflict.values['sodium']!.label, 'Unknown');
+    record['conflict_fields'] = [];
+    record['observation']['metadata']['conflicts'] = [];
+    final unconfirmed = listingTables(ResearchedProduct.fromJson(record))
+        .single;
+    expect(unconfirmed.values['sugars']!.label, '< 9.5 g');
+    expect(
+      compareTables(
+        unconfirmed,
+        unconfirmed,
+      ).every((row) => row.difference == null),
+      isTrue,
+    );
+  });
   test('product images retain source scope and reject private or incompatible descriptors', () {
     JsonMap imageDetail() {
       final value = _detail();
@@ -428,6 +572,32 @@ void main() {
     );
   });
 
+  test('common product spellings reach the same listing search in Compare and Search', () async {
+    final queries = <String?>[];
+    final repository = UnlabelRepository(
+      baseUrl: 'https://example.test',
+      client: MockClient((request) async {
+        if (request.url.path == '/v1/meta') {
+          return http.Response(jsonEncode(_metadata()), 200);
+        }
+        queries.add(request.url.queryParameters['q']);
+        return http.Response(
+          jsonEncode(_researchJson('No match', empty: true)),
+          200,
+        );
+      }),
+    );
+    addTearDown(repository.close);
+    for (final text in [
+      'Maggie masala',
+      'Busicuts',
+      'cold drink',
+      'Masala chai',
+    ]) {
+      await repository.searchResearch(text);
+    }
+    expect(queries, ['maggi masala', 'biscuit', 'cola', 'Masala chai']);
+  });
   test('older service research capability is optional and does not trigger a request', () async {
     var requests = 0;
     final repository = UnlabelRepository(

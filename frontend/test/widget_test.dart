@@ -255,6 +255,24 @@ void main() {
     },
   );
 
+  testWidgets('Compare on a saved report carries the exact report into A', (
+    tester,
+  ) async {
+    final repository = FakeRepository();
+    addTearDown(repository.close);
+    final store = LocalStore(preferences: MemoryPreferences());
+    await store.save(_report());
+    await tester.pumpWidget(_app(repository: repository, store: store));
+    await tester.pumpAndSettle();
+    await _tapVisible(tester, find.byKey(const Key('mobile-nav-3')));
+    await _tapVisible(tester, find.text('Synthetic corrected oats'));
+    await _tapVisible(tester, find.widgetWithText(OutlinedButton, 'Compare'));
+    expect(find.text('Change A'), findsOneWidget);
+    expect(find.text('Synthetic corrected oats'), findsOneWidget);
+    expect(find.text('Choose B'), findsOneWidget);
+    expect(repository.reportCalls, 0);
+  });
+
   testWidgets('two-times text keeps home actions and lower content reachable', (
     tester,
   ) async {

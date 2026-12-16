@@ -1,13 +1,15 @@
 # Unlabel interface contract
 
-26 October product-information scope supersedes the earlier deferred visual
-redesign while preserving its evidence contracts and the historical directions
-below. [Frontend 0.11.0 review](https://github.com/Vaibhavsh0120/Unlabel/blob/f5fee2c/docs/planning/FRONTEND_V0_11_0_REVIEW.md) records
-this source scope separately from final browser, hosted and physical-device proof.
-The latest user correction asks for smaller phone text and a denser composition;
-the supplied dark desktop/phone product references remain the layout direction.
+For current product layouts, see [Label Studio](#approved-label-studio-product-results)
+and [Compare and product cards](#compare-and-product-cards). The October notes
+below preserve earlier sizing, type and evidence decisions. The November and
+December revisions supersede those layout measurements.
 
-Product information uses its own Nunito heading/Quicksand body theme, drawn from
+The 26 October [frontend 0.11.0 review](https://github.com/Vaibhavsh0120/Unlabel/blob/f5fee2c/docs/planning/FRONTEND_V0_11_0_REVIEW.md)
+records the compact phone and desktop design separately from final browser,
+hosted and physical-device proof.
+
+Product information used its own Nunito heading/Quicksand body theme, drawn from
 the already bundled licensed fonts. At ordinary phone text size, product names
 use 21 px, section headings 18 px, secondary headings 14 px, evidence-card titles
 12 px and body copy 11–13 px. The compact identity card uses an 80 px contained
@@ -20,8 +22,8 @@ The product hierarchy is identity, recorded-value summary, evidence overview,
 nutrition snapshot, ingredient/allergen declarations, qualified allergen notice,
 missing facts and source references. Desktop keeps main/supporting columns;
 phones use one scroll surface. Four evidence cards form two phone columns or four
-desktop columns at ordinary text size. Six nutrient tiles include total sugars;
-missing values remain unknown and conflicts remain conflicts. Every original
+desktop columns at ordinary text size. The original six nutrient tiles included
+total sugars. Missing values remain unknown and conflicts remain conflicts. Every original
 nutrient row, table basis, evidence state and source reference remains available
 through the full nutrient disclosure. Ingredient functions, claim assessments,
 sugar conversion, catalogue receipts and optional live/machine readings remain
@@ -312,7 +314,7 @@ both search lists and details, with an HTML-image fallback for web CORS limits.
 
 The user approved concept B on 22 November 2026: forest identity band with a
 neutral product-image inset, Save/Compare actions, sticky Overview/Nutrition/
-Ingredients/Claims/Sources navigation, four mint nutrient tiles and a responsive
+Ingredients/Claims/Sources navigation, four nutrient tiles and a responsive
 bento layout. Desktop retains the stationary shell; phone stacks the same facts
 above Home/Scan/Compare/Saved navigation. Large text may stack actions and cards.
 The calmer editorial concept A was considered; B was selected for direct section
@@ -323,3 +325,36 @@ scroll within one result page; no whole-shell transition or hidden replacement
 of source facts is introduced. The concept's illustrative product, scores and
 claim labels never become runtime facts. Unknown stays unknown, and the sugar
 illustration uses the actual original basis and approximately 4 g per cube.
+
+## Compare and product cards
+
+The December layout keeps the barcode and copy control on their own line.
+Save and Compare share a row on regular phones and stack on narrow phones or
+with enlarged text. Reserve space for the pack image. Omit repeated brand and
+variant text. Section links leave room for the pinned tabs above the heading.
+
+Use up to four known amounts in the snapshot, starting with energy, protein,
+total sugars and fat. A shorter row fills the available width. Show a shared
+basis once when all displayed values match. Otherwise keep each basis with
+its value. Call out conflicts above the snapshot and keep all reported rows,
+including unknowns, in the evidence disclosure. A historical report may link
+to a separate dated listing for the same barcode. Never merge their values.
+
+Search and Compare put listings with both nutrition and ingredients first
+within each page, retaining source order within each coverage group. The bulk
+catalogue receives the literal search. The listing index also recognizes
+common spellings such as Maggie and busicuts, and suggests cola for cold drinks.
+
+Compare starts with a forest banner and the decorative generated illustration
+`assets/artwork/compare-packets.webp`. Hide the illustration at large text sizes
+and replace the banner with compact controls after selection. Keep A and B
+visible in text alongside the green and blue accents. Paired cards have a 12 px
+gap, aligned footers and room for wrapping names. Stack them when the available
+width falls below 280 px or 16 px text scales above 22 px. Keep each amount
+labelled when nutrient rows stack. See [comparison rules](../docs/architecture/SOURCED_COMPARISON.md#choosing-products-in-flutter).
+
+Home recent scans, Saved and History offer Compare on the product card.
+Saved and History offer a local filter for lists of three or more reports.
+Use two columns when
+at least 800 px are available and 16 px text scales to 19 px or less. Otherwise
+use a single list. Keep the date and actions separate from the tappable identity.

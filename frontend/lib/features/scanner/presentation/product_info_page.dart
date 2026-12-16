@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../../core/interaction/ui_feedback.dart';
+import '../../../core/models/comparison_product.dart';
 import '../../../core/notifications/notification_controller.dart';
 import '../../../core/network/unlabel_repository.dart';
 import '../../../core/storage/local_store.dart';

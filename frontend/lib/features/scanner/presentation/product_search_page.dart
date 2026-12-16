@@ -473,10 +473,17 @@ class _ProductSearchPageState extends State<ProductSearchPage> {
                           ),
                         ],
                         if (_query.length < 2)
-                          const StatusNotice(
+                          StatusNotice(
                             title: 'Search products',
                             message: 'Search by product name or brand. Choose the matching package to open its label report.',
                             icon: Icons.search_rounded,
+                            action: ProductSearchIdeas(
+                              onSearch: (query) {
+                                _input.text = query;
+                                _changed(query);
+                                _focus.unfocus();
+                              },
+                            ),
                           )
                         else if (!_busy &&
                             (_page != null || _researchPage != null) &&
@@ -560,13 +567,18 @@ class _ProductSearchPageState extends State<ProductSearchPage> {
                               title: Text(item.name),
                               subtitle: Text(
                                 [
-                                  if (item.brand != null) item.brand!,
+                                  if (item.brand != null &&
+                                      !item.name.toLowerCase().startsWith(
+                                        item.brand!.toLowerCase(),
+                                      ))
+                                    item.brand!,
                                   if (item.variant != null &&
                                       !item.name.toLowerCase().contains(
                                         item.variant!.toLowerCase(),
                                       ))
                                     item.variant!,
                                   item.quantity ?? 'Pack size unknown',
+                                  ?item.coverage,
                                   researchProviderLabel(item.provider),
                                   'Collected ${item.source.retrievedAt.substring(0, 10)}',
                                   if (item.eligibility == 'conflicting')
@@ -706,8 +718,10 @@ class _ProductResult extends StatelessWidget {
                     Text(item.name, style: theme.textTheme.titleMedium),
                     if (item.brand != null)
                       Text(item.brand!, style: theme.textTheme.bodyMedium),
-                    if (item.quantity != null)
-                      Text(item.quantity!, style: theme.textTheme.bodySmall),
+                    Text(
+                      [?item.quantity, item.barcode].join(' · '),
+                      style: theme.textTheme.bodySmall,
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       'Open label report',

@@ -18,6 +18,7 @@ import '../core/accounts/web_google_provider.dart';
 import '../core/accounts/selfhost_profile_media.dart';
 import '../core/interaction/ui_feedback.dart';
 import '../core/notifications/notification_controller.dart';
+import '../core/models/comparison_product.dart';
 import '../core/network/scanner_auth.dart';
 import '../core/network/unlabel_repository.dart';
 import '../core/storage/local_store.dart';
@@ -527,6 +528,7 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
   // This state is keyed by verified account UID/guest. Confirmation envelopes
   // never leave memory, and disposal on sign-out/account changes drops them.
   final _comparisonReports = <ProductReport>[];
+  ComparisonProduct? _compareStart;
 
   void _fromResults(VoidCallback action) {
     if (!mounted) return;
@@ -541,6 +543,10 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
     onSelect: (index) => _fromResults(() {
       _closeSearch();
       _selectTab(index);
+    }),
+    onCompare: (product) => _fromResults(() {
+      _selectTab(2);
+      setState(() => _compareStart = product);
     }),
     onHistory: () => _fromResults(() => _library(2)),
     onInsights: () => _fromResults(_insights),
@@ -591,7 +597,10 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
     if (_tab == value) return;
     _leaveMissingPage();
     unawaited(UiFeedback.selection());
-    setState(() => _tab = value);
+    setState(() {
+      if (value != 2) _compareStart = null;
+      _tab = value;
+    });
   }
 
   void _leaveMissingPage() {
@@ -1040,6 +1049,18 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
                             onResult: _scanResult,
                           ),
                           2 => ComparePage(
+                            initialProduct: _compareStart,
+                            onOpenListing: (product) =>
+                                Navigator.of(context).push<void>(
+                                  ShellContentRoute<void>(
+                                    context: context,
+                                    builder: (_) => ProductInfoPage.research(
+                                      product: product,
+                                      repository: widget.repository,
+                                      navigation: _shellNavigation,
+                                    ),
+                                  ),
+                                ),
                             store: widget.store,
                             repository: widget.repository,
                             onOpenReport: _openReport,

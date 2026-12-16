@@ -221,7 +221,7 @@ void main() {
     await _tap(tester, find.text('Choose A'));
     expect(find.widgetWithText(ListTile, 'Cleared session'), findsNothing);
     expect(
-      find.text('Your library is empty. Look up a barcode above.'),
+      find.text('Your library is empty. Search above to add a product.'),
       findsOneWidget,
     );
   });

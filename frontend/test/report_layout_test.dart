@@ -57,7 +57,21 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       for (final width in [390.0, 1440.0]) {
         tester.view.physicalSize = Size(width, 900);
-        await tester.pumpWidget(_app(_report(), Brightness.dark));
+        final input = jsonDecode(
+          File('../contracts/examples/label-report-v1.current.synthetic.json')
+              .readAsStringSync(),
+        ) as JsonMap;
+        final cells = input['nutrition']['tables'][0]['nutrients'] as JsonMap;
+        for (final field in ['energy', 'protein', 'fat']) {
+          cells[field] = {
+            ...cells[field] as JsonMap,
+            'value': 12.0,
+            'reason': null,
+          };
+        }
+        await tester.pumpWidget(
+          _app(ProductReport.fromJson(input), Brightness.dark),
+        );
         await tester.pumpAndSettle();
         final nutrition = tester.getRect(find.text('Nutrition facts'));
         final claims = tester.getRect(find.text('Claim evidence'));

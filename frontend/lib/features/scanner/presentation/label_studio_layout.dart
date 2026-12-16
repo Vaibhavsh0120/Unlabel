@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'ui_components.dart';
 
@@ -35,22 +36,43 @@ class LabelStudioLayout extends StatefulWidget {
 }
 
 class _LabelStudioLayoutState extends State<LabelStudioLayout> {
-  final _top = GlobalKey();
+  final _scroll = ScrollController();
+  double _tabHeight(BuildContext context) =>
+      (MediaQuery.textScalerOf(context).scale(18) + 32).clamp(60.0, 120.0);
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   final _anchors = <StudioSection, GlobalKey>{};
   StudioSection _selected = StudioSection.overview;
 
   void _go(StudioSection section) {
-    final target = section == StudioSection.overview ? _top : _anchors[section];
-    final context = target?.currentContext;
-    if (context == null) return;
+    if (!_scroll.hasClients) return;
+    double offset = 0;
+    if (section != StudioSection.overview) {
+      final target = _anchors[section]?.currentContext?.findRenderObject();
+      if (target == null) return;
+      offset =
+          RenderAbstractViewport.of(target)
+              .getOffsetToReveal(target, 0)
+              .offset -
+          _tabHeight(context) -
+          12;
+    }
     setState(() => _selected = section);
-    Scrollable.ensureVisible(
-      context,
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 280),
-      alignment: section == StudioSection.overview ? 0 : .15,
-    );
+    final position = _scroll.position;
+    offset = offset.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(offset);
+    } else {
+      _scroll.animateTo(
+        offset,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
@@ -79,7 +101,16 @@ class _LabelStudioLayoutState extends State<LabelStudioLayout> {
               if (item.title.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(item.title, style: theme.textTheme.titleMedium),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      item.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: compact ? 17 : 19,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 ),
               ...item.children,
             ],
@@ -104,7 +135,7 @@ class _LabelStudioLayoutState extends State<LabelStudioLayout> {
         nutrition,
         [...ingredients, ...sugar],
         evidence,
-      ];
+      ]..removeWhere((column) => column.isEmpty);
       final rest = widget.blocks.where((b) => !used.contains(b)).toList();
       final body = <Widget>[
         if (wide)
@@ -146,20 +177,16 @@ class _LabelStudioLayoutState extends State<LabelStudioLayout> {
         ),
       ];
       return CustomScrollView(
+        controller: _scroll,
         slivers: [
           SliverPadding(
             padding: EdgeInsets.fromLTRB(margin, 20, margin, 16),
-            sliver: SliverToBoxAdapter(
-              child: KeyedSubtree(key: _top, child: widget.header),
-            ),
+            sliver: SliverToBoxAdapter(child: widget.header),
           ),
           SliverPersistentHeader(
             pinned: true,
             delegate: _StudioTabs(
-              height: (MediaQuery.textScalerOf(context).scale(18) + 32).clamp(
-                60.0,
-                120.0,
-              ),
+              height: _tabHeight(context),
               background: theme.colorScheme.surface,
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: margin),
@@ -174,34 +201,30 @@ class _LabelStudioLayoutState extends State<LabelStudioLayout> {
                         (StudioSection.claims, 'Claims'),
                         (StudioSection.sources, 'Sources'),
                       ])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: TextButton(
-                            key: ValueKey('studio-tab-${section.name}'),
-                            style: TextButton.styleFrom(
-                              backgroundColor: _selected == section
-                                  ? const Color(0xff155b4b)
-                                  : Colors.transparent,
-                              foregroundColor: _selected == section
-                                  ? Colors.white
-                                  : theme.colorScheme.onSurface,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
+                        if (section == StudioSection.overview ||
+                            widget.blocks.any((b) => b.section == section))
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: TextButton(
+                              key: ValueKey('studio-tab-${section.name}'),
+                              style: TextButton.styleFrom(
+                                backgroundColor: _selected == section
+                                    ? const Color(0xff155b4b)
+                                    : Colors.transparent,
+                                foregroundColor: _selected == section
+                                    ? Colors.white
+                                    : theme.colorScheme.onSurface,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: compact ? 12 : 18,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
                               ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
+                              onPressed: () => _go(section),
+                              child: Text(title),
                             ),
-                            onPressed:
-                                section == StudioSection.overview ||
-                                    widget.blocks.any(
-                                      (b) => b.section == section,
-                                    )
-                                ? () => _go(section)
-                                : null,
-                            child: Text(title),
                           ),
-                        ),
                     ],
                   ),
                 ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/models/comparison_product.dart';
+
 import 'desktop_navigation.dart';
 import 'mobile_navigation.dart';
 
@@ -14,9 +16,11 @@ class ShellNavigation {
     required this.onProfile,
     required this.onNotifications,
     this.onSources,
+    this.onCompare,
   });
   final int selectedIndex;
   final VoidCallback? onSources;
+  final ValueChanged<ComparisonProduct>? onCompare;
   final ValueChanged<int> onSelect;
   final VoidCallback onHistory,
       onInsights,

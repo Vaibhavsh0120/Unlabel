@@ -28,11 +28,86 @@ class _ReportContentState extends State<_ReportContent> {
   bool _saving = false;
   bool _checkingSaved = true;
   String? _savedError;
+  ResearchedProduct? _otherSource;
 
   @override
   void initState() {
     super.initState();
     _readSaved();
+    unawaited(_findListing());
+  }
+
+  // Historical reports can lack both declarations and usable amounts. Keep the
+  // exact barcode listing separate from the saved report, including its date.
+  Future<void> _findListing() async {
+    final report = widget.report;
+    final code = report.barcode;
+    final repository = widget.repository;
+    if (!report.isHistorical || code == null || repository == null) return;
+    try {
+      final candidates = await repository.researchByBarcode(code);
+      if (!mounted) return;
+      final matches = candidates.where(
+        (c) =>
+            c.barcode == code &&
+            c.eligibility == 'exact_sku' &&
+            (c.hasNutrition || c.hasIngredients),
+      );
+      if (matches.length != 1) return;
+      final product = await repository.loadResearchProduct(
+        matches.single.entryId,
+      );
+      if (mounted &&
+          product.barcode == code &&
+          product.match == 'exact_sku' &&
+          product.conflictFields.isEmpty &&
+          product.entryId == matches.single.entryId) {
+        setState(() => _otherSource = product);
+      }
+    } on AppFailure {
+      // The public listing is optional. The original report stays usable offline.
+    }
+  }
+
+  Widget _listingCard(ResearchedProduct listing) {
+    final navigation = AppShellScope.maybeOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SectionCard(
+        padding: 16,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Another source for this barcode',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text([listing.name, ?listing.quantity].join(' · ')),
+            const SizedBox(height: 4),
+            Text(
+              '${researchProviderLabel(listing.provider)} · ${listing.retrievedAt.substring(0, 10)}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              icon: const Icon(Icons.article_outlined),
+              label: const Text('View sourced details'),
+              onPressed: () => Navigator.of(context).push<void>(
+                ShellContentRoute<void>(
+                  context: context,
+                  builder: (_) => ProductInfoPage.research(
+                    product: listing,
+                    navigation: navigation,
+                    repository: widget.repository,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _readSaved() async {
@@ -127,6 +202,7 @@ class _ReportContentState extends State<_ReportContent> {
     final theme = Theme.of(context);
     final photo = ReportImageDescriptor.fromReport(report);
     final identity = ResultsIdentityCard(
+      comparison: ComparisonProduct.report(report),
       key: const Key('report-product-card'),
       name: report.name,
       brand: report.brand,
@@ -230,6 +306,7 @@ class _ReportContentState extends State<_ReportContent> {
       _EvidenceOverview(report: report),
       const StudioSectionTitle(StudioSection.nutrition, 'Nutrition snapshot'),
       nutrition,
+      if (_otherSource case final product?) _listingCard(product),
     ];
     final lower = <Widget>[
       if (report.sugar != null) ...[
@@ -625,81 +702,127 @@ class _NutritionSnapshot extends StatelessWidget {
   // unresolved fields, remains available in the evidence disclosure below.
   List<ReportNutrient> get _overview {
     final selected = <ReportNutrient>[];
-    for (final names in const [
-      ['energy'],
-      ['protein'],
-      ['sugars'],
-      ['fat'],
+    for (final name in const [
+      'energy',
+      'protein',
+      'sugars',
+      'fat',
+      'carbohydrates',
+      'carbohydrates_total',
+      'fibre',
+      'sodium',
+      'added_sugars',
+      'saturated_fat',
+      'salt',
     ]) {
-      final matching = nutrients.where((item) => names.contains(item.name));
-      selected.add(
-        matching.isNotEmpty
-            ? matching.first
-            : ReportNutrient(
-                name: names.first,
-                value: null,
-                unit: names.first == 'energy' ? 'kcal' : 'g',
-                basisLabel: 'Basis unknown',
-                state: 'unknown',
-              ),
-      );
+      final match = nutrients
+          .where((item) => item.name == name && item.value != null)
+          .firstOrNull;
+      if (match != null) selected.add(match);
+      if (selected.length == 4) break;
     }
-    return selected.isEmpty ? nutrients.take(6).toList() : selected;
+    return selected;
   }
 
   @override
-  Widget build(BuildContext context) => SectionCard(
-    key: const Key('report-nutrition-snapshot'),
-    padding: 12,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
-            final columns = largeText
-                ? 1
-                : constraints.maxWidth >= 800
-                ? 4
-                : 2;
-            final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 10,
-              children: [
-                for (var index = 0; index < _overview.length; index++)
-                  SizedBox(
-                    width: width,
-                    child: _SnapshotValue(_overview[index], index: index),
-                  ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        const Divider(height: 1),
-        ExpansionTile(
-          key: const Key('report-nutrient-evidence'),
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(top: 8),
-          title: const Text('All nutrients, evidence & sources'),
-          children: [
-            for (var index = 0; index < nutrients.length; index++) ...[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _NutrientRow(nutrients[index]),
+  Widget build(BuildContext context) {
+    final rows = _overview;
+    final bases = rows.map((row) => row.basisLabel).toSet();
+    final shared = bases.length == 1;
+    return SectionCard(
+      key: const Key('report-nutrition-snapshot'),
+      padding: 12,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (nutrients.any((row) => row.state == 'conflict'))
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Sources disagree on some amounts. See the evidence below and check your pack.',
               ),
-              if (index < nutrients.length - 1) const Divider(),
-            ],
+            )
+          else if (rows.isEmpty)
+            const Text(
+              'No usable amounts were recorded. Check the nutrition table on the pack.',
+            ),
+          if (rows.isNotEmpty)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+                final columns = constraints.maxWidth >= 650 * scale
+                    ? 4
+                    : constraints.maxWidth >= 252 * scale
+                    ? 2
+                    : 1;
+                return Column(
+                  children: [
+                    for (
+                      var start = 0;
+                      start < rows.length;
+                      start += columns
+                    ) ...[
+                      if (start > 0) const SizedBox(height: 8),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (
+                              var j = start;
+                              j < start + columns && j < rows.length;
+                              j++
+                            ) ...[
+                              if (j > start) const SizedBox(width: 8),
+                              Expanded(
+                                child: _SnapshotValue(
+                                  rows[j],
+                                  index: j,
+                                  showBasis: !shared,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
+          if (shared) ...[
+            const SizedBox(height: 10),
+            Text(bases.single, style: Theme.of(context).textTheme.bodySmall),
           ],
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+          ExpansionTile(
+            key: const Key('report-nutrient-evidence'),
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(top: 8),
+            title: const Text('All nutrients, evidence & sources'),
+            children: [
+              for (var index = 0; index < nutrients.length; index++) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _NutrientRow(nutrients[index]),
+                ),
+                if (index < nutrients.length - 1) const Divider(),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SnapshotValue extends StatelessWidget {
-  const _SnapshotValue(this.nutrient, {required this.index});
+  const _SnapshotValue(
+    this.nutrient, {
+    required this.index,
+    required this.showBasis,
+  });
+  final bool showBasis;
   final ReportNutrient nutrient;
   final int index;
 
@@ -713,52 +836,59 @@ class _SnapshotValue extends StatelessWidget {
       'fat' => Icons.water_drop_outlined,
       _ => Icons.view_in_ar_outlined,
     };
+    final unknown = nutrient.value == null;
+    final value = unknown
+        ? nutrient.state == 'conflict'
+              ? 'Conflict'
+              : 'Unknown'
+        : '${_number(nutrient.value!)} ${nutrient.unit}';
     return Container(
       key: Key('report-nutrient-$index'),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       decoration: BoxDecoration(
-        color: dark ? const Color(0xff1d332b) : const Color(0xffeaf7f1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+        color: unknown
+            ? theme.colorScheme.surfaceContainerLow
+            : dark
+            ? const Color(0xff1d332b)
+            : const Color(0xffd8f4e8),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(symbol, size: 22, color: theme.colorScheme.primary),
-              const SizedBox(width: 8),
+              Icon(symbol, size: 17, color: theme.colorScheme.primary),
+              const SizedBox(width: 6),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      nutrient.value == null
-                          ? 'Unknown'
-                          : '${_number(nutrient.value!)} ${nutrient.unit}',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      _human(nutrient.name),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
+                child: Text(
+                  _human(nutrient.name),
+                  style: theme.textTheme.bodySmall,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Text(
-            nutrient.basisLabel,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+            value,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: unknown
+                  ? theme.colorScheme.onSurfaceVariant
+                  : theme.colorScheme.onSurface,
+              fontSize: unknown ? 16 : 20,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+          if (showBasis) ...[
+            const SizedBox(height: 8),
+            Text(
+              nutrient.basisLabel,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ],
       ),
     );
