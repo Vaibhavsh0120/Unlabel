@@ -196,6 +196,46 @@ def test_brand_apostrophes_and_latin_accents_match_without_changing_sources(tmp_
     assert store.search("समगरी").matched_count == 0
 
 
+def test_hosted_research_accepts_its_own_cursor_and_rejects_other_scopes(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from app.selfhost import catalogue
+
+    _, source, _, receipt, _ = built(
+        tmp_path, [candidate("Synthetic biscuit A"), candidate("Synthetic biscuit B")]
+    )
+    documents = {}
+    rows = []
+    for line in gzip.decompress((source / "observations.jsonl.gz").read_bytes()).splitlines():
+        raw = json.loads(line)
+        key = raw["observation_id"]
+        documents[key] = {
+            "_id": key,
+            "observation": raw,
+            "content_sha256": hashlib.sha256(catalogue.canonical(raw)).hexdigest(),
+        }
+        rows.append((key, [], raw["identity"]["name"].casefold()))
+    connection = Mock()
+    connection.execute.return_value.fetchall.return_value = rows
+    monkeypatch.setattr(catalogue, "read_connection", lambda _: nullcontext(connection))
+    hosted = catalogue.MongoResearch(Mock(), None)
+    metadata = {"decoded_sha256": receipt["dataset_sha256"]}
+    monkeypatch.setattr(hosted, "_receipt", lambda: metadata)
+    monkeypatch.setattr(hosted, "_originals", lambda ids: {key: documents[key] for key in ids})
+    first = hosted.search("synthetic", limit=1)
+    assert first.next_cursor is not None
+    second = hosted.search("synthetic", limit=1, cursor=first.next_cursor)
+    assert second.next_cursor is None
+    assert {page.candidates[0].entry_id for page in (first, second)} == set(documents)
+    for query, limit in [("biscuit", 1), ("synthetic", 2)]:
+        with pytest.raises(catalogue.InvalidResearchCursor):
+            hosted.search(query, limit=limit, cursor=first.next_cursor)
+    metadata["decoded_sha256"] = "a" * 64
+    with pytest.raises(catalogue.InvalidResearchCursor):
+        hosted.search("synthetic", limit=1, cursor=first.next_cursor)
+
+
 def test_unknown_barcode_product_search_and_detail_preserve_source_observation(tmp_path):
     module, source_dir, output, receipt, store = built(tmp_path)
     assert store.status()["status"] == "ready"

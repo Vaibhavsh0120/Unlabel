@@ -660,28 +660,7 @@ class ResearchCatalogueStore:
                 ]
             )
         ).hexdigest()
-        offset = 0
-        if cursor is not None:
-            try:
-                if not isinstance(cursor, str) or not 1 <= len(cursor) <= 256:
-                    raise ValueError("Invalid cursor")
-                payload = _json(
-                    base64.b64decode(
-                        cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True
-                    )
-                )
-                if (
-                    set(payload) != {"v", "scope", "offset"}
-                    or payload["v"] != 1
-                    or payload["scope"] != scope
-                    or type(payload["offset"]) is not int
-                    or not 1 <= payload["offset"] <= MAX_MATCHES
-                    or _cursor(scope, payload["offset"]) != cursor
-                ):
-                    raise ValueError("Invalid cursor")
-                offset = payload["offset"]
-            except (ValueError, TypeError, UnicodeError) as error:
-                raise InvalidResearchCursor("Invalid or expired research search cursor") from error
+        offset = decode_research_cursor(cursor, scope)
         parameters: list[Any] = []
         clauses = []
         for index, term in enumerate(terms):
@@ -740,6 +719,33 @@ class ResearchCatalogueStore:
             )
         self._unchanged()
         return result
+
+
+def decode_research_cursor(cursor: str | None, scope: str) -> int:
+    """Decode the canonical research format independently of the bulk index."""
+    offset = 0
+    if cursor is not None:
+        try:
+            if not isinstance(cursor, str) or not 1 <= len(cursor) <= 256:
+                raise ValueError("Invalid cursor")
+            payload = _json(
+                base64.b64decode(
+                    cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True
+                )
+            )
+            if (
+                set(payload) != {"v", "scope", "offset"}
+                or payload["v"] != 1
+                or payload["scope"] != scope
+                or type(payload["offset"]) is not int
+                or not 1 <= payload["offset"] <= MAX_MATCHES
+                or _cursor(scope, payload["offset"]) != cursor
+            ):
+                raise ValueError("Invalid cursor")
+            offset = payload["offset"]
+        except (ValueError, TypeError, UnicodeError) as error:
+            raise InvalidResearchCursor("Invalid or expired research search cursor") from error
+    return offset
 
 
 def _cursor(scope: str, offset: int) -> str:

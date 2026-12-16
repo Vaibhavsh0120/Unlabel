@@ -2,6 +2,10 @@
 
 ## December 2026 catalogue and comparison update
 
+Backend 1.2.3 fixes pagination for the hosted research catalogue. Its search
+reads the same cursor format it returns. A cursor remains tied to the query,
+page size and active dataset, and the bulk catalogue keeps its own format.
+
 Backend 1.2.2 accepts brand suffixes such as the G in Parle-G in both
 catalogues. A single trailing letter is matched exactly when another term has
 at least two characters. Research results prefer names containing that letter

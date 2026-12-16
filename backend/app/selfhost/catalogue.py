@@ -35,6 +35,7 @@ from app.research_catalogue.store import (
     _candidate,
     _cursor,
     _tokens,
+    decode_research_cursor,
     prefer_named_suffix,
     research_query_terms,
 )
@@ -294,15 +295,12 @@ class MongoResearch:
 
     def search(self, query, *, limit=10, cursor=None):
         query, terms = research_query_terms(query)
-        validate_search_options(limit, cursor)
+        validate_search_options(limit, None)
         receipt = self._receipt()
         scope = hashlib.sha256(
             canonical(["mongo-research-v1", receipt["decoded_sha256"], terms, limit])
         ).hexdigest()
-        try:
-            offset = _decode_cursor(cursor, scope)
-        except InvalidSearchRequest:
-            raise InvalidResearchCursor("Invalid research cursor") from None
+        offset = decode_research_cursor(cursor, scope)
         with read_connection(self.pool) as connection:
             projections = connection.execute(
                 """SELECT entry_id,conflict_fields,name_sort
