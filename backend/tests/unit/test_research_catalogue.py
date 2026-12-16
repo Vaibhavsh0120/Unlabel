@@ -158,6 +158,24 @@ def test_rebuild_cannot_discard_newly_retained_source_records(tmp_path):
     assert (output / module.DATABASE_FILENAME).read_bytes() == before
 
 
+def test_named_suffix_precedes_pack_unit_and_preserves_page_boundaries(tmp_path):
+    _, _, _, _, store = built(
+        tmp_path,
+        [
+            candidate("Parle ABC", quantity="100 g"),
+            candidate("Parle-G Original", quantity="80 g"),
+            candidate("Parle Gold", quantity="1 kg"),
+        ],
+    )
+    for name in ("Parle-G", "Parle G"):
+        first = store.search(name, limit=1)
+        assert first.matched_count == 2
+        assert first.candidates[0].identity.name == "Parle-G Original"
+        second = store.search(name, limit=1, cursor=first.next_cursor)
+        assert second.candidates[0].identity.name == "Parle ABC"
+        assert second.next_cursor is None
+
+
 def test_brand_apostrophes_and_latin_accents_match_without_changing_sources(tmp_path):
     _, _, _, receipt, store = built(
         tmp_path,

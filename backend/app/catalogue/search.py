@@ -157,16 +157,31 @@ def query_terms(query: str) -> tuple[str, tuple[str, ...]]:
     ):
         raise InvalidSearchRequest("Invalid search query")
     query = query.strip()
-    # Preserve input order (only its final token is a prefix). Do not silently
+    # Preserve input order (only the final token can be a prefix). Do not silently
     # discard an oversized query term as the importer may discard source tokens.
     tokens = tuple(_tokenize(query))
     if (
         not 1 <= len(tokens) <= MAX_QUERY_TERMS
         or any(len(t) > MAX_TOKEN_LENGTH for t in tokens)
-        or len(tokens[-1]) < 2
+        or (
+            len(tokens[-1]) == 1
+            and not (tokens[-1].isalpha() and any(len(t) >= 2 for t in tokens[:-1]))
+        )
     ):
         raise InvalidSearchRequest("Invalid search query")
     return query, tokens
+
+
+def prefix_term(terms: tuple[str, ...], index: int) -> bool:
+    """Single-letter suffixes such as the G in Parle-G are whole words."""
+    return index == len(terms) - 1 and len(terms[index]) >= 2
+
+
+def matches_terms(terms: tuple[str, ...], tokens: tuple[str, ...]) -> bool:
+    return all(
+        any(token.startswith(term) for token in tokens) if prefix_term(terms, i) else term in tokens
+        for i, term in enumerate(terms)
+    )
 
 
 def validate_search_options(limit: int, cursor: str | None) -> None:
@@ -353,7 +368,9 @@ def search_catalogue(
     offset = _decode_cursor(cursor, scope)
     if not search_index_supported(connection, manifest, full=False):
         return SearchResult(status="unavailable", **base, warnings=["catalogue_search_unavailable"])
-    clauses = sorted(set(("exact", term) for term in terms[:-1]) | {("prefix", terms[-1])})
+    clauses = sorted(
+        {("prefix" if prefix_term(terms, i) else "exact", term) for i, term in enumerate(terms)}
+    )
     anchors = []
     for kind, term in clauses:
         row = connection.execute(
@@ -433,9 +450,7 @@ def search_catalogue(
         if product.barcode != barcode:
             raise ValueError("Discovery identity disagrees with barcode")
         tokens = identity_tokens((product.name, product.brands, product.quantity_text))
-        if any(t not in tokens for t in terms[:-1]) or not any(
-            t.startswith(terms[-1]) for t in tokens
-        ):
+        if not matches_terms(terms, tokens):
             raise ValueError("Discovery postings disagree with original identity")
         candidates.append(
             SearchCandidate(

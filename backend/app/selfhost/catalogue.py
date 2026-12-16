@@ -17,6 +17,8 @@ from app.catalogue.search import (
     _cursor_scope,
     _decode_cursor,
     _encode_cursor,
+    matches_terms,
+    prefix_term,
     query_terms,
     validate_search_options,
 )
@@ -33,6 +35,7 @@ from app.research_catalogue.store import (
     _candidate,
     _cursor,
     _tokens,
+    prefer_named_suffix,
     research_query_terms,
 )
 from app.schemas.products import Product
@@ -60,7 +63,7 @@ def tsquery(terms):
         "'"
         + term.replace("\\", "\\\\").replace("'", "''")
         + "'"
-        + (":*" if index == len(terms) - 1 else "")
+        + (":*" if prefix_term(terms, index) else "")
         for index, term in enumerate(terms)
     )
 
@@ -302,7 +305,7 @@ class MongoResearch:
             raise InvalidResearchCursor("Invalid research cursor") from None
         with read_connection(self.pool) as connection:
             projections = connection.execute(
-                """SELECT entry_id,conflict_fields
+                """SELECT entry_id,conflict_fields,name_sort
                 FROM catalogue.research_search WHERE dataset_sha256=%s
                 AND search_vector @@ %s::tsquery ORDER BY name_sort,entry_id LIMIT 1001""",
                 (receipt["decoded_sha256"], tsquery(terms)),
@@ -316,17 +319,16 @@ class MongoResearch:
                 normalized_query=" ".join(terms),
                 warnings=WARNINGS,
             )
+        prefer_named_suffix(documents, terms)
         if offset and offset >= len(documents):
             raise InvalidResearchCursor("Expired research cursor")
         candidates = []
         page = documents[offset : offset + limit]
         originals = self._originals([row[0] for row in page])
-        for entry_id, conflicts in page:
+        for entry_id, conflicts, _name in page:
             observation = self._checked(originals[entry_id])
             tokens = _tokens(observation)
-            if any(term not in tokens for term in terms[:-1]) or not any(
-                token.startswith(terms[-1]) for token in tokens
-            ):
+            if not matches_terms(terms, tokens):
                 raise ValueError("Research index differs from immutable evidence")
             candidates.append(_candidate(observation, conflicts))
         return ResearchSearchResult(

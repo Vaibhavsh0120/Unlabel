@@ -2,6 +2,11 @@
 
 ## December 2026 catalogue and comparison update
 
+Backend 1.2.2 accepts brand suffixes such as the G in Parle-G in both
+catalogues. A single trailing letter is matched exactly when another term has
+at least two characters. Research results prefer names containing that letter
+over pack units. Single-letter queries and one-letter prefix scans stay disabled.
+
 Backend 1.2.1 keeps independently reported values visible in Compare when a
 single historical table has a kcal and kJ discrepancy. Energy and differences
 remain unavailable. See the [comparison rules](architecture/SOURCED_COMPARISON.md).

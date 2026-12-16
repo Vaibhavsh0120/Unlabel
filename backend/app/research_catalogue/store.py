@@ -19,7 +19,13 @@ from typing import Any
 
 from pydantic import Field
 
-from app.catalogue.search import InvalidSearchRequest, identity_tokens, query_terms
+from app.catalogue.search import (
+    InvalidSearchRequest,
+    identity_tokens,
+    matches_terms,
+    prefix_term,
+    query_terms,
+)
 from app.core.json_numbers import checked_float, reject_constant
 from app.research_catalogue.models import (
     BARCODE_PATTERN,
@@ -174,6 +180,12 @@ def research_query_terms(query: str) -> tuple[str, tuple[str, ...]]:
         raise InvalidSearchRequest("Invalid search query")
     _, terms = query_terms(_search_text(query))
     return query.strip(), terms
+
+
+def prefer_named_suffix(rows: list, terms: tuple[str, ...]) -> None:
+    """Rank a letter in a product name above incidental matches such as the unit g."""
+    if len(terms[-1]) == 1:
+        rows.sort(key=lambda row: terms[-1] not in identity_tokens([_search_text(row[-1])]))
 
 
 def _checked_record(data: object) -> ResearchObservation:
@@ -673,8 +685,9 @@ class ResearchCatalogueStore:
         parameters: list[Any] = []
         clauses = []
         for index, term in enumerate(terms):
-            predicate = "t.token=?" if index < len(terms) - 1 else "t.token>=? AND t.token<?"
-            parameters.extend([term] if index < len(terms) - 1 else [term, term + "\U0010ffff"])
+            prefix = prefix_term(terms, index)
+            predicate = "t.token>=? AND t.token<?" if prefix else "t.token=?"
+            parameters.extend([term, term + "\U0010ffff"] if prefix else [term])
             clauses.append(
                 f"EXISTS(SELECT 1 FROM research_terms t WHERE t.entry_id=p.entry_id AND {predicate})"
             )
@@ -688,22 +701,22 @@ class ResearchCatalogueStore:
 
             connection.set_progress_handler(exceeded, 1000)
             rows = connection.execute(
-                "SELECT p.entry_id,p.data,p.conflict_fields FROM research_products p WHERE "
+                "SELECT p.entry_id,p.data,p.conflict_fields,p.name_sort FROM research_products p WHERE "
                 + " AND ".join(clauses)
                 + " ORDER BY p.name_sort,p.entry_id LIMIT 1001",
                 parameters,
             ).fetchall()
             candidates = []
             if len(rows) <= MAX_MATCHES:
+                prefer_named_suffix(rows, terms)
                 if offset and offset >= len(rows):
                     raise InvalidResearchCursor("Invalid or expired research search cursor")
-                for entry_id, data, conflicts in rows[offset : offset + limit]:
+                for entry_id, data, conflicts, _name in rows[offset : offset + limit]:
                     observation = _checked_record(data)
                     tokens = _tokens(observation)
                     if (
                         entry_id != observation.observation_id
-                        or any(term not in tokens for term in terms[:-1])
-                        or not any(token.startswith(terms[-1]) for token in tokens)
+                        or not matches_terms(terms, tokens)
                     ):
                         raise ValueError(
                             "Research search identity differs from its original source"

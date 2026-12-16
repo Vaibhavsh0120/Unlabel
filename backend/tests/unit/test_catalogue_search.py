@@ -29,6 +29,26 @@ def build(tmp_path, products):
     return CatalogueStore(directory), manifest, directory
 
 
+def test_search_accepts_a_short_exact_brand_suffix_without_a_one_letter_prefix(tmp_path):
+    from app.catalogue.search import query_terms
+    from app.selfhost.catalogue import tsquery
+
+    store, _, _ = build(
+        tmp_path,
+        [{"product_name": "Parle-G Biscuit"}, {"product_name": "Parle Glucose"}],
+    )
+    for name in ("Parle-G", "Parle G"):
+        result = store.search(name)
+        assert result.matched_count == 1
+        assert result.candidates[0].identity.name == "Parle-G Biscuit"
+        assert tsquery(query_terms(name)[1]) == "'parle' & 'g'"
+    assert tsquery(query_terms("Parle Gl")[1]) == "'parle' & 'gl':*"
+    assert store.search("Parle Gl").matched_count == 1
+    for invalid in ["g", "a g", "Parle 1"]:
+        with pytest.raises(ValueError):
+            store.search(invalid)
+
+
 def test_discovery_indexes_identity_tokens_and_returns_original_provenance(tmp_path):
     store, manifest, _ = build(
         tmp_path,
