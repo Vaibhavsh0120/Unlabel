@@ -1,5 +1,15 @@
 # Releases
 
+## 1.3.1 catalogue search ordering
+
+Backend 1.3.1 gives product names priority over words found only in an
+ingredient list. For example, searching for "whey vanilla 4 kg" brings the
+vanilla pack ahead of chocolate products that mention vanilla flavouring.
+Searching for "Haldiram bhujia" or "Lay chips" includes the possessive
+brand names. The ordering applies before pagination. Older search cursors
+expire so a new page cannot skip products after the change. Flutter stays
+at 1.3.0+25.
+
 ## 1.3.0 tablet layouts, barcode selection and product evidence
 
 Flutter 1.3.0+25 keeps phone navigation and the single auth sheet on portrait

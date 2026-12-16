@@ -158,6 +158,28 @@ def test_rebuild_cannot_discard_newly_retained_source_records(tmp_path):
     assert (output / module.DATABASE_FILENAME).read_bytes() == before
 
 
+def test_name_hits_precede_ingredients_across_pages(tmp_path):
+    chocolate = candidate("Chocolate Whey", quantity="4 kg")
+    chocolate["sections"]["ingredients"]["text"] = "Whey, vanilla, cocoa"
+    _, _, _, _, store = built(tmp_path, [chocolate, candidate("Vanilla Whey", quantity="4 kg")])
+    first = store.search("whey vanilla 4 kg", limit=1)
+    assert first.matched_count == 2
+    assert first.candidates[0].identity.name == "Vanilla Whey"
+    second = store.search("whey vanilla 4 kg", limit=1, cursor=first.next_cursor)
+    assert second.candidates[0].identity.name == "Chocolate Whey"
+    assert second.next_cursor is None
+
+
+def test_singular_brand_search_keeps_original_spelling(tmp_path):
+    from app.selfhost.catalogue import tsquery
+
+    _, _, _, _, store = built(tmp_path, [candidate("Haldiram’s Aloo Bhujia"), candidate("Lay’s Chips")])
+    assert store.search("haldiram bhujia").candidates[0].identity.name == "Haldiram’s Aloo Bhujia"
+    assert store.search("lay chips").candidates[0].identity.name == "Lay’s Chips"
+    assert tsquery(("lay", "chips"), research=True) == "('lay' | 'lays') & 'chips':*"
+    assert tsquery(("lay", "chips")) == "'lay' & 'chips':*"
+
+
 def test_named_suffix_precedes_pack_unit_and_preserves_page_boundaries(tmp_path):
     _, _, _, _, store = built(
         tmp_path,

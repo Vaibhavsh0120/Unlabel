@@ -182,10 +182,43 @@ def research_query_terms(query: str) -> tuple[str, tuple[str, ...]]:
     return query.strip(), terms
 
 
-def prefer_named_suffix(rows: list, terms: tuple[str, ...]) -> None:
-    """Rank a letter in a product name above incidental matches such as the unit g."""
-    if len(terms[-1]) == 1:
-        rows.sort(key=lambda row: terms[-1] not in identity_tokens([_search_text(row[-1])]))
+# Search-only spellings. Never modify the observation or its token projection.
+_BRAND_VARIANTS = {"haldiram": "haldirams", "lay": "lays"}
+SEARCH_ORDER = "name-first-v1"
+
+
+def brand_variant(terms: tuple[str, ...], index: int) -> str | None:
+    # A final prefix already covers both spellings.
+    return _BRAND_VARIANTS.get(terms[index]) if index == 0 and len(terms) > 1 else None
+
+
+def matches_research(terms: tuple[str, ...], tokens: tuple[str, ...]) -> bool:
+    variant = brand_variant(terms, 0)
+    if variant and variant in tokens:
+        tokens = (*tokens, terms[0])
+    return matches_terms(terms, tokens)
+
+
+def prefer_product_names(rows: list, terms: tuple[str, ...]) -> None:
+    """Rank names before incidental ingredient matches, before slicing pages."""
+    variant = brand_variant(terms, 0)
+
+    def rank(row):
+        tokens = set(identity_tokens([_search_text(row[-1])]))
+        if variant and variant in tokens:
+            tokens.add(terms[0])
+        exact = sum(term in tokens for term in terms)
+        last = terms[-1]
+        prefix_hit = (
+            last not in tokens and prefix_term(terms, len(terms) - 1)
+            and any(token.startswith(last) for token in tokens)
+        )
+        # The G in Parle-G has priority over a pack quantity in grams.
+        suffix = len(last) == 1 and last in tokens
+        return (suffix, exact + int(prefix_hit), exact)
+
+    # Both stores already order ties by display name and immutable entry ID.
+    rows.sort(key=rank, reverse=True)
 
 
 def _checked_record(data: object) -> ResearchObservation:
@@ -652,6 +685,7 @@ class ResearchCatalogueStore:
             canonical(
                 [
                     "research-search-v1",
+                    SEARCH_ORDER,
                     DATABASE_VERSION,
                     self.receipt["dataset_sha256"],
                     self.receipt["database_sha256"],
@@ -665,8 +699,13 @@ class ResearchCatalogueStore:
         clauses = []
         for index, term in enumerate(terms):
             prefix = prefix_term(terms, index)
-            predicate = "t.token>=? AND t.token<?" if prefix else "t.token=?"
-            parameters.extend([term, term + "\U0010ffff"] if prefix else [term])
+            variant = brand_variant(terms, index)
+            if variant:
+                predicate = "t.token IN (?, ?)"
+                parameters.extend([term, variant])
+            else:
+                predicate = "t.token>=? AND t.token<?" if prefix else "t.token=?"
+                parameters.extend([term, term + "\U0010ffff"] if prefix else [term])
             clauses.append(
                 f"EXISTS(SELECT 1 FROM research_terms t WHERE t.entry_id=p.entry_id AND {predicate})"
             )
@@ -687,7 +726,7 @@ class ResearchCatalogueStore:
             ).fetchall()
             candidates = []
             if len(rows) <= MAX_MATCHES:
-                prefer_named_suffix(rows, terms)
+                prefer_product_names(rows, terms)
                 if offset and offset >= len(rows):
                     raise InvalidResearchCursor("Invalid or expired research search cursor")
                 for entry_id, data, conflicts, _name in rows[offset : offset + limit]:
@@ -695,7 +734,7 @@ class ResearchCatalogueStore:
                     tokens = _tokens(observation)
                     if (
                         entry_id != observation.observation_id
-                        or not matches_terms(terms, tokens)
+                        or not matches_research(terms, tokens)
                     ):
                         raise ValueError(
                             "Research search identity differs from its original source"

@@ -17,7 +17,6 @@ from app.catalogue.search import (
     _cursor_scope,
     _decode_cursor,
     _encode_cursor,
-    matches_terms,
     prefix_term,
     query_terms,
     validate_search_options,
@@ -30,13 +29,16 @@ from app.research_catalogue.models import (
     ResearchSearchResult,
 )
 from app.research_catalogue.store import (
+    SEARCH_ORDER,
     WARNINGS,
     InvalidResearchCursor,
     _candidate,
     _cursor,
     _tokens,
+    brand_variant,
     decode_research_cursor,
-    prefer_named_suffix,
+    matches_research,
+    prefer_product_names,
     research_query_terms,
 )
 from app.schemas.products import Product
@@ -57,16 +59,20 @@ def canonical(value):
     ).encode()
 
 
-def tsquery(terms):
+def tsquery(terms, *, research=False):
     # Native tsquery literals preserve already-normalized Indic marks. SQL remains
     # parameterized; no user input is interpolated into SQL source.
-    return " & ".join(
-        "'"
-        + term.replace("\\", "\\\\").replace("'", "''")
-        + "'"
-        + (":*" if prefix_term(terms, index) else "")
-        for index, term in enumerate(terms)
-    )
+    def literal(term):
+        return "'" + term.replace("\\", "\\\\").replace("'", "''") + "'"
+
+    parts = []
+    for index, term in enumerate(terms):
+        variant = brand_variant(terms, index) if research else None
+        if variant:
+            parts.append(f"({literal(term)} | {literal(variant)})")
+        else:
+            parts.append(literal(term) + (":*" if prefix_term(terms, index) else ""))
+    return " & ".join(parts)
 
 
 class PostgresCatalogue:
@@ -298,7 +304,7 @@ class MongoResearch:
         validate_search_options(limit, None)
         receipt = self._receipt()
         scope = hashlib.sha256(
-            canonical(["mongo-research-v1", receipt["decoded_sha256"], terms, limit])
+            canonical(["mongo-research-v1", SEARCH_ORDER, receipt["decoded_sha256"], terms, limit])
         ).hexdigest()
         offset = decode_research_cursor(cursor, scope)
         with read_connection(self.pool) as connection:
@@ -306,7 +312,7 @@ class MongoResearch:
                 """SELECT entry_id,conflict_fields,name_sort
                 FROM catalogue.research_search WHERE dataset_sha256=%s
                 AND search_vector @@ %s::tsquery ORDER BY name_sort,entry_id LIMIT 1001""",
-                (receipt["decoded_sha256"], tsquery(terms)),
+                (receipt["decoded_sha256"], tsquery(terms, research=True)),
             ).fetchall()
         documents = projections
         if len(documents) > 1000:
@@ -317,7 +323,7 @@ class MongoResearch:
                 normalized_query=" ".join(terms),
                 warnings=WARNINGS,
             )
-        prefer_named_suffix(documents, terms)
+        prefer_product_names(documents, terms)
         if offset and offset >= len(documents):
             raise InvalidResearchCursor("Expired research cursor")
         candidates = []
@@ -326,7 +332,7 @@ class MongoResearch:
         for entry_id, conflicts, _name in page:
             observation = self._checked(originals[entry_id])
             tokens = _tokens(observation)
-            if not matches_terms(terms, tokens):
+            if not matches_research(terms, tokens):
                 raise ValueError("Research index differs from immutable evidence")
             candidates.append(_candidate(observation, conflicts))
         return ResearchSearchResult(
