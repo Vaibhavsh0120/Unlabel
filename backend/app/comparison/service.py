@@ -55,6 +55,45 @@ def _select(side: ComparisonSide, snapshot: NutritionSnapshot, *, warnings=()) -
     )
 
 
+def _display_only_off_table(side: ComparisonSide) -> bool:
+    """Keep independent 100-unit amounts readable when only the energy units disagree."""
+    table, snapshot = side.selected_table, side.snapshot
+    allowed = {"partial_capture", "unknown_nutrient_values", "conflicting_nutrient_values"}
+    if (
+        side.status != "needs_correction"
+        or not isinstance(side.source, OffSource)
+        or snapshot is None
+        or snapshot.status != "needs_correction"
+        or table is None
+        or len(snapshot.tables) != 1
+        or table.original_basis.kind != "quantity"
+        or table.original_basis.amount != 100
+        or table.original_basis.unit not in ("g", "mL")
+        or len(side.warnings) >= 100  # The warning list may have been truncated.
+        or "provider_tables_disagree" in side.warnings
+        or "nutrition_quantities_need_review" in side.warnings
+        or "conflicting_nutrient_values" not in snapshot.warnings
+        or set(snapshot.warnings) - allowed
+    ):
+        return False
+    conflicts = {
+        key for key, cell in table.nutrients.items() if cell.reason == "conflicting_values"
+    }
+    energy = [row for row in snapshot.original_rows if row.nutrient == "energy"]
+    return (
+        conflicts == {"energy"}
+        and len(energy) == 2
+        and {row.unit for row in energy} == {"kcal", "kJ"}
+        and all(row.value is not None for row in energy)
+        and all(
+            row.table_id == table.source_table_id
+            and row.basis == table.original_basis
+            and row.preparation == table.preparation
+            for row in snapshot.original_rows
+        )
+    )
+
+
 def compare(
     request: ComparisonRequest,
     *,
@@ -214,7 +253,7 @@ def compare(
         else:
             basis = NutritionBasis(kind="quantity", amount=100.0, unit=left.original_basis.unit)
 
-    def cell(side: ComparisonSide, nutrient: str):
+    def cell(side: ComparisonSide, nutrient: str, display_only: bool):
         unit = "kcal" if nutrient == "energy" else "g"
         if side.snapshot is None or side.selected_table is None:
             return ComparisonCell(unit=unit, reason="source_unavailable"), None
@@ -225,7 +264,7 @@ def compare(
             if row.table_id == table.source_table_id and row.nutrient == nutrient
         ]
         ids = [row.row_id for row in rows]
-        if side.status != "ready":
+        if side.status != "ready" and (not display_only or nutrient == "energy"):
             return ComparisonCell(
                 unit=unit, reason="source_needs_correction", source_row_ids=ids
             ), None
@@ -246,12 +285,16 @@ def compare(
             return ComparisonCell(
                 unit=unit, reason="conversion_out_of_bounds", source_row_ids=ids
             ), None
-        return ComparisonCell(unit=unit, value=output, source_row_ids=ids), value
+        # Display-only amounts never enter difference or lower-side calculations.
+        return ComparisonCell(unit=unit, value=output, source_row_ids=ids), (
+            None if display_only else value
+        )
 
     nutrients = []
+    show_a, show_b = _display_only_off_table(a), _display_only_off_table(b)
     for nutrient in NUTRIENT_NAMES:
-        ac, av = cell(a, nutrient)
-        bc, bv = cell(b, nutrient)
+        ac, av = cell(a, nutrient, show_a)
+        bc, bv = cell(b, nutrient, show_b)
         delta = None
         lower = None
         missing = reason or ("nutrient_unknown" if av is None or bv is None else None)
@@ -277,7 +320,9 @@ def compare(
         input_revision=request.input_revision,
         status="not_comparable" if basis is None else "ready" if available == 11 else "partial",
         comparison_basis=basis,
-        preparation=a.selected_table.preparation if basis and a.selected_table is not None else None,
+        preparation=a.selected_table.preparation
+        if basis and a.selected_table is not None
+        else None,
         a=a,
         b=b,
         nutrients=nutrients,

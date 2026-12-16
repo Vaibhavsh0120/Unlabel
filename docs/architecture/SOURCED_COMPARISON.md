@@ -67,6 +67,14 @@ normalization correction requirement, impossible nutrient quantities, disagreein
 provider tables or unresolved public product conflict prevents subtraction.
 Original rows and warnings remain available to explain the limitation.
 
+From backend 1.2.1, a single historical OFF table with conflicting kcal and kJ
+rows can still show its uncontested non-energy amounts. This requires a direct
+100 g or 100 mL table with a consistent preparation and no other correction,
+disagreement or quantity issue. The conflicting energy stays unknown and the
+source still needs correction. The result stays `not_comparable` and has no
+differences or lower-side markers. This display rule does not affect claim
+checks, community submissions, reports or the underlying catalogue.
+
 ## Comparable quantities
 
 Both selected tables need a known measured amount in the same unit (`g` or `mL`)

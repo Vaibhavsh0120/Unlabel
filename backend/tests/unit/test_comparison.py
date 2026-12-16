@@ -13,6 +13,7 @@ from app.comparison.models import (
     OffSource,
 )
 from app.comparison.service import compare
+from app.services.parsing.nutrition import normalize_rows
 from pydantic import ValidationError
 from tests.community_fixtures import CODE, candidate_revision, contribution_dict
 
@@ -176,6 +177,72 @@ def test_off_exact_reference_and_single_read_for_two_sides():
     assert result.b.status == "source_changed"
     assert result.a.snapshot is not None
     assert all(item.difference is None for item in result.nutrients)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["energy", "volume", "provider", "quantity", "other_conflict", "duplicate", "serving"],
+)
+def test_historical_energy_disagreement_keeps_only_independent_amounts_visible(case):
+    facts = FactsLookup.model_validate_json(
+        (ROOT / "contracts/examples/catalogue-facts-v1.synthetic.json").read_text()
+    )
+    assert facts.manifest is not None and facts.details is not None
+    nutrition = facts.details.nutrition
+    protein = nutrition.snapshot.original_rows[0].model_copy(deep=True)
+    if case == "volume":
+        protein.basis.unit = "mL"
+    if case == "serving":
+        protein.basis.kind = "serving"
+    if case == "quantity":
+        protein.value = 101
+    rows = [protein]
+    for key, unit, amount in (("energy-1", "kcal", 389.0), ("energy-2", "kJ", 1627.58)):
+        rows.append(
+            protein.model_copy(
+                update={
+                    "row_id": key,
+                    "nutrient": "energy",
+                    "unit": "kcal" if case == "duplicate" else unit,
+                    "value": amount,
+                }
+            )
+        )
+    if case == "other_conflict":
+        for index in (1, 2):
+            rows.append(
+                protein.model_copy(
+                    update={"row_id": f"fat-{index}", "nutrient": "fat", "value": float(index)}
+                )
+            )
+    raw = facts.model_dump()
+    raw["details"]["nutrition"]["snapshot"] = normalize_rows(rows).model_dump()
+    if case == "provider":
+        raw["details"]["nutrition"]["warnings"].append("provider_tables_disagree")
+    facts = FactsLookup.model_validate(raw)
+    value = payload()
+    value["a"] = {
+        "kind": "off_snapshot",
+        "barcode": facts.requested_barcode,
+        "snapshot_id": facts.manifest.snapshot_id,
+        "source_sha256": facts.manifest.source_sha256,
+        "selected_table_id": protein.table_id,
+    }
+    result = run(value, off_lookup=lambda _: facts)
+    assert result.status == "not_comparable"
+    assert result.a.status == "needs_correction"
+    assert result.comparison_basis is None
+    assert all(item.difference is None and item.lower is None for item in result.nutrients)
+    cells = {item.nutrient: item.a for item in result.nutrients}
+    assert cells["energy"].value is None
+    assert cells["energy"].source_row_ids == ["energy-1", "energy-2"]
+    assert cells["sugars"].value is None
+    assert cells["protein"].source_row_ids == [protein.row_id]
+    if case in ("energy", "volume"):
+        assert cells["protein"].value == 4.0
+        assert cells["protein"].reason is None
+    else:
+        assert cells["protein"].value is None
 
 
 def test_public_active_community_revision_only_and_unknown_is_not_zero():

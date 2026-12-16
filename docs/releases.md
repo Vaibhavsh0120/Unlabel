@@ -2,6 +2,10 @@
 
 ## December 2026 catalogue and comparison update
 
+Backend 1.2.1 keeps independently reported values visible in Compare when a
+single historical table has a kcal and kJ discrepancy. Energy and differences
+remain unavailable. See the [comparison rules](architecture/SOURCED_COMPARISON.md).
+
 Frontend 1.2.0 build 24 carries a report into Compare, searches both slots by
 name, brand or barcode, and shows a larger, zoomable pack image. Welcome,
 Home, Compare and supporting artwork use short, local motion sequences.
