@@ -372,3 +372,11 @@ tracks the printed barcode. Keep titles, input controls and navigation still.
 Motion settles within 4.2 seconds and can replay on pointer entry or a tap on
 interactive artwork. Respect reduced motion, accessible navigation, background
 state, scrolling and visibility. Home artwork settles before the next tip.
+
+### Compact welcome and app header
+
+Short landscape phones place the wordmark and package beside the headline and
+actions. Portrait phones reserve space for both actions by sizing the hero
+against available height. Keep the page scrollable for enlarged text. On the
+narrowest app bars, keep the entire wordmark and omit the tagline so search,
+notifications and Profile stay reachable.

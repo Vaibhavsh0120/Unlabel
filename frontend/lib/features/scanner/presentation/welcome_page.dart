@@ -23,8 +23,16 @@ class WelcomePage extends StatelessWidget {
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final desktop = constraints.maxWidth >= 900;
-                final side = desktop ? 56.0 : 24.0;
+                final landscape =
+                    constraints.maxHeight < 520 && constraints.maxWidth >= 600;
+                final desktop = !landscape && constraints.maxWidth >= 900;
+                final compact =
+                    constraints.maxHeight < 760 || constraints.maxWidth < 360;
+                final side = desktop
+                    ? 56.0
+                    : compact
+                    ? 16.0
+                    : 24.0;
                 return SingleChildScrollView(
                   key: const Key('welcome-scroll'),
                   child: Center(
@@ -36,14 +44,25 @@ class WelcomePage extends StatelessWidget {
                       child: Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: side,
-                          vertical: desktop ? 64 : 28,
+                          vertical: desktop
+                              ? 64
+                              : compact
+                              ? 14
+                              : 28,
                         ),
-                        child: desktop
+                        child: landscape
+                            ? _landscape(context, constraints.maxHeight)
+                            : desktop
                             ? _desktop(
                                 context,
                                 math.min(1288, constraints.maxWidth) - side * 2,
                               )
-                            : _mobile(context, constraints.maxWidth - side * 2),
+                            : _mobile(
+                                context,
+                                constraints.maxWidth - side * 2,
+                                constraints.maxHeight,
+                                compact,
+                              ),
                       ),
                     ),
                   ),
@@ -56,19 +75,59 @@ class WelcomePage extends StatelessWidget {
     );
   }
 
-  Widget _mobile(BuildContext context, double width) => Column(
+  Widget _landscape(BuildContext context, double height) => Row(
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      Expanded(
+        flex: 4,
+        child: Column(
+          children: [
+            const _WelcomeWordmark(),
+            _WelcomeHero(size: (height - 104).clamp(150.0, 340.0)),
+          ],
+        ),
+      ),
+      const SizedBox(width: 20),
+      Expanded(
+        flex: 5,
+        child: Column(
+          children: [
+            _headline(context, desktop: false, compact: true),
+            const SizedBox(height: 6),
+            _subtitle(context, desktop: false),
+            const SizedBox(height: 12),
+            const _WelcomeFeatures(),
+            const SizedBox(height: 14),
+            _WelcomeActions(onContinue: onContinue, onSignIn: onSignIn),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _mobile(
+    BuildContext context,
+    double width,
+    double height,
+    bool compact,
+  ) => Column(
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
       const _WelcomeWordmark(),
-      const SizedBox(height: 24),
-      _WelcomeHero(size: math.min(380, width * .96)),
-      const SizedBox(height: 12),
-      _headline(context, desktop: false),
+      SizedBox(height: compact ? 8 : 24),
+      _WelcomeHero(
+        size: math.min(
+          width * .96,
+          (height - (compact ? 414 : 472)).clamp(156.0, 380.0),
+        ),
+      ),
+      SizedBox(height: compact ? 6 : 12),
+      _headline(context, desktop: false, compact: compact),
       const SizedBox(height: 8),
       _subtitle(context, desktop: false),
-      const SizedBox(height: 24),
+      SizedBox(height: compact ? 12 : 24),
       const _WelcomeFeatures(),
-      const SizedBox(height: 24),
+      SizedBox(height: compact ? 14 : 24),
       ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
         child: _WelcomeActions(onContinue: onContinue, onSignIn: onSignIn),
@@ -106,13 +165,18 @@ class WelcomePage extends StatelessWidget {
     BuildContext context, {
     required bool desktop,
     bool wide = false,
+    bool compact = false,
   }) => Text(
     'Scan food smarter',
     key: const Key('welcome-headline'),
     textAlign: desktop ? TextAlign.start : TextAlign.center,
     style: Theme.of(context).textTheme.headlineLarge?.copyWith(
       color: _ink(context),
-      fontSize: desktop ? (wide ? 68 : 56) : 34,
+      fontSize: desktop
+          ? (wide ? 68 : 56)
+          : compact
+          ? 28
+          : 34,
       height: 1.08,
       fontWeight: FontWeight.w800,
       letterSpacing: desktop ? -1.8 : -1.1,
@@ -218,7 +282,7 @@ class _WelcomeFeatures extends StatelessWidget {
         _WelcomeFeature(label: 'Compare products', icon: Icons.balance),
         _WelcomeFeature(label: 'Easy insights', leaf: true),
       ];
-      if (constraints.maxWidth < 280 || scale > 1.45) {
+      if (constraints.maxWidth < 260 || scale > 1.45) {
         return Wrap(
           alignment: WrapAlignment.center,
           spacing: 10,
@@ -294,6 +358,24 @@ class _WelcomeFeature extends StatelessWidget {
                     ),
             ),
           );
+          if (constraints.maxWidth < 84) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                symbol,
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: _ink(context),
+                    fontSize: 12,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            );
+          }
           return Row(
             mainAxisSize: MainAxisSize.min,
             children: [

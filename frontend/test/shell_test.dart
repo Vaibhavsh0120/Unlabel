@@ -867,6 +867,39 @@ void main() {
     },
   );
 
+  testWidgets('narrow mobile shell keeps the full brand and header actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final guest = LocalStore(preferences: _Preferences());
+    final repository = _Repository();
+    addTearDown(repository.close);
+    await tester.pumpWidget(
+      UnlabelApp(
+        barcodeScannerFactory: _UnavailableScanner.new,
+        repository: repository,
+        store: guest,
+        accountController: _controller(_Auth(), _Sync(), guest),
+        showWelcome: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final brand = find.byKey(const Key('mobile-brand-home'));
+    expect(brand.hitTestable(), findsOneWidget);
+    final title = find.descendant(of: brand, matching: find.text('Unlabel'));
+    expect(tester.widget<Text>(title).overflow, isNot(TextOverflow.ellipsis));
+    expect(
+      tester.getTopRight(title).dx,
+      lessThanOrEqualTo(tester.getTopRight(brand).dx),
+    );
+    expect(find.byTooltip('Profile').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Search products').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('mobile Scan retains the shared app header and working actions', (
     tester,
   ) async {

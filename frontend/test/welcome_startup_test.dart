@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:unlabel/app/unlabel_theme.dart';
 import 'package:unlabel/features/scanner/presentation/startup_page.dart';
@@ -14,6 +15,16 @@ Widget _welcome({VoidCallback? onContinue, VoidCallback? onSignIn}) =>
     );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    for (final family in ['Manrope', 'Inter']) {
+      await (FontLoader(family)..addFont(
+            rootBundle.load('assets/brand/fonts/$family-Variable.ttf'),
+          ))
+          .load();
+    }
+  });
+
   testWidgets('mobile welcome keeps guest and account actions separate', (
     tester,
   ) async {
@@ -72,6 +83,32 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone welcome keeps both actions visible across rotations', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final size in const [
+      Size(320, 640),
+      Size(640, 360),
+      Size(844, 390),
+      Size(390, 844),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(_welcome());
+      await tester.pumpAndSettle();
+      for (final id in ['welcome-continue', 'welcome-sign-in']) {
+        expect(
+          find.byKey(Key(id)).hitTestable(),
+          findsOneWidget,
+          reason: '$id at $size',
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('short narrow welcome keeps both actions reachable at 2x text', (

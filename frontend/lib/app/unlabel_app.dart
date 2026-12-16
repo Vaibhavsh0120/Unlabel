@@ -966,28 +966,31 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
                                             'Unlabel',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
                                             style: theme
                                                 .textTheme
                                                 .headlineMedium
                                                 ?.copyWith(fontSize: 30),
                                           ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        if (!largeText)
-                                          const BrandLeaf(size: 30),
-                                      ],
+                                          if (!largeText) ...[
+                                            const SizedBox(width: 6),
+                                            const BrandLeaf(size: 30),
+                                          ],
+                                        ],
+                                      ),
                                     ),
-                                    if (!largeText ||
-                                        MediaQuery.sizeOf(context).height >=
-                                            500)
+                                    if (MediaQuery.sizeOf(context).width >=
+                                            360 &&
+                                        (!largeText ||
+                                            MediaQuery.sizeOf(context).height >=
+                                                500))
                                       Text(
                                         'Know Beyond the Label',
                                         maxLines: 2,
