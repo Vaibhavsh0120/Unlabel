@@ -1061,6 +1061,7 @@ class _ClientHomeState extends State<_ClientHome> with WidgetsBindingObserver {
                             onResult: _scanResult,
                           ),
                           2 => ComparePage(
+                            barcodeScannerFactory: widget.barcodeScannerFactory,
                             initialProduct: _compareStart,
                             onOpenListing: (product) =>
                                 Navigator.of(context).push<void>(

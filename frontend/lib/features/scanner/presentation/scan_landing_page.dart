@@ -25,9 +25,11 @@ class ScanLandingPage extends StatefulWidget {
     this.pickPhoto,
     this.barcodeScanner,
     this.barcodeScannerFactory,
+    this.comparisonSide,
     super.key,
   });
   final AutomaticLabelReader reader;
+  final String? comparisonSide;
   final Future<void> Function(AutomaticScanResult, Uint8List?) onResult;
   final LiveCamera? camera;
   final Future<Uint8List?> Function()? pickPhoto;
@@ -185,12 +187,16 @@ class _ScanLandingPageState extends State<ScanLandingPage>
       if (!mounted || revision != _photoRevision || !_foreground || !_visible) {
         return;
       }
-      final result = await _reader.lookupBarcode(code);
+      // The comparison picker owns its lookup and does not record a scan.
+      final result = widget.comparisonSide == null
+          ? await _reader.lookupBarcode(code)
+          : AutomaticScanResult(barcode: code);
       if (!mounted || revision != _photoRevision || !_foreground || !_visible) {
         return;
       }
       _routeOpen = true;
       await widget.onResult(result, null);
+      if (widget.comparisonSide != null) _photoRevision++;
       unawaited(UiFeedback.confirmed());
     } catch (_) {
       error = 'Could not open this product. Try again.';
@@ -239,7 +245,7 @@ class _ScanLandingPageState extends State<ScanLandingPage>
       // Lost-picker recovery can take seconds on Android. It must not hold up
       // camera permission/first preview on every ordinary Scan entry.
       unawaited(_syncCamera());
-      unawaited(_restoreGallery());
+      if (widget.comparisonSide == null) unawaited(_restoreGallery());
     });
   }
 
@@ -745,6 +751,23 @@ class _ScanLandingPageState extends State<ScanLandingPage>
 
   Widget _header({required bool desktop, bool compact = false}) {
     final theme = Theme.of(context);
+    if (widget.comparisonSide case final side?) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            const BackButton(),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Scan product $side',
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: desktop ? 0 : 6,
@@ -793,56 +816,58 @@ class _ScanLandingPageState extends State<ScanLandingPage>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(32),
-            border: Border.all(color: theme.colorScheme.outlineVariant),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _modeCard(
-                      0,
-                      'Front',
-                      'document-text',
-                      desktop,
-                      large,
-                      compact,
+        if (widget.comparisonSide == null) ...[
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(32),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _modeCard(
+                        0,
+                        'Front',
+                        'document-text',
+                        desktop,
+                        large,
+                        compact,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 2),
-                  Expanded(
-                    child: _modeCard(
-                      1,
-                      'Back',
-                      'document-text',
-                      desktop,
-                      large,
-                      compact,
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: _modeCard(
+                        1,
+                        'Back',
+                        'document-text',
+                        desktop,
+                        large,
+                        compact,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 2),
-                  Expanded(
-                    child: _modeCard(
-                      2,
-                      'Barcode',
-                      'barcode',
-                      desktop,
-                      large,
-                      compact,
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: _modeCard(
+                        2,
+                        'Barcode',
+                        'barcode',
+                        desktop,
+                        large,
+                        compact,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        SizedBox(height: desktop ? 28 : 12),
+          SizedBox(height: desktop ? 28 : 12),
+        ],
         if (_photoError != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),

@@ -425,6 +425,52 @@ void main() {
     },
   );
 
+  testWidgets('Moong Dal and Bourbon selectors and actions share rows', (
+    tester,
+  ) async {
+    final packs = _Packs();
+    addTearDown(packs.close);
+    final store = LocalStore(preferences: _Preferences());
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    for (final code in ['8906090573658', '8901725016265']) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UnlabelTheme.forBrightness(Brightness.light),
+          home: Scaffold(
+            body: ComparePage(
+              repository: packs,
+              store: store,
+              onOpenListing: (_) {},
+              initialProduct: ComparisonProduct.listing(packs.byCode[code]!),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+    for (final width in [320.0, 375.0, 414.0, 820.0, 1180.0]) {
+      tester.view.physicalSize = Size(width, 820);
+      await tester.pumpAndSettle();
+      final selectors = find.byType(DropdownButtonFormField<String>);
+      expect(selectors, findsNWidgets(2));
+      expect(
+        tester.getRect(selectors.first).top,
+        closeTo(tester.getRect(selectors.last).top, .1),
+      );
+      final a = tester.getRect(find.text('Open report A'));
+      final b = tester.getRect(find.text('Open report B'));
+      expect(a.bottom, closeTo(b.bottom, .1));
+      final card = tester.getRect(
+        find.byKey(const ValueKey('compare-product-B')),
+      );
+      expect(b.bottom, lessThan(card.bottom));
+      expect(tester.takeException(), isNull, reason: 'width $width');
+    }
+  });
+
   testWidgets('Bourbon wrapper and website never share nutrition rows', (
     tester,
   ) async {
@@ -699,7 +745,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Tea');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Search catalogue'));
+    await tester.tap(find.text('Search by name'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tea b'));
     await tester.pumpAndSettle();

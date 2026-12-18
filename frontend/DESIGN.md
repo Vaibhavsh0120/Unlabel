@@ -358,9 +358,16 @@ Use two columns when
 at least 800 px are available and 16 px text scales to 19 px or less. Otherwise
 use a single list. Keep the date and actions separate from the tappable identity.
 
+In Compare, offer Search by name and Scan barcode in either slot. Keep
+manual codes in the text field. Cancelling the scanner restores the query.
+A confirmed scan updates only that slot and never adds to the history.
+Let paired cards share rows for their headers, identities, sources, selectors,
+details and actions. Each row follows its taller cell as text wraps or details
+expand. At large text sizes or below 280 px of usable width, stack the cards.
+
 ## Product photos and artwork motion
 
-Give packaging the full available width of a compact Compare card up to 188 px.
+Give packaging the full available width of a compact Compare card up to 248 px.
 Wider cards reserve up to 210 px. Use contain fitting for the entire pack and
 open the original sourced photo in a dismissible zoom viewer. The session
 photo of a local scan stays on the device. Clip the actual photo bounds.

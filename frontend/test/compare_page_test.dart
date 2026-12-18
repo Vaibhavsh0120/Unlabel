@@ -5,9 +5,39 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:unlabel/app/unlabel_theme.dart';
+import 'package:unlabel/core/capture/barcode_reader.dart';
+import 'package:unlabel/core/capture/live_barcode_scanner.dart';
 import 'package:unlabel/core/network/unlabel_repository.dart';
 import 'package:unlabel/core/storage/local_store.dart';
 import 'package:unlabel/features/scanner/presentation/compare_page.dart';
+
+class _Scanner extends LiveBarcodeScanner {
+  final stream = StreamController<BarcodeDetection>.broadcast();
+  @override
+  Stream<BarcodeDetection> get detections => stream.stream;
+  @override
+  bool get ready => active;
+  bool active = false;
+  @override
+  Future<void> start() async {
+    active = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> stop() async {
+    active = false;
+    notifyListeners();
+  }
+
+  @override
+  Widget buildPreview() => const ColoredBox(color: Colors.black);
+  @override
+  void dispose() {
+    unawaited(stream.close());
+    super.dispose();
+  }
+}
 
 class _MemoryPreferences implements PreferencesAdapter {
   final values = <String, String>{};
@@ -110,6 +140,7 @@ Widget _screen(
   _Repository repository, {
   Brightness brightness = Brightness.light,
   double textScale = 1,
+  LiveBarcodeScanner Function()? scanner,
   ValueChanged<ProductReport>? onOpen,
 }) => MaterialApp(
   theme: UnlabelTheme.forBrightness(brightness),
@@ -121,6 +152,7 @@ Widget _screen(
   home: Scaffold(
     body: ComparePage(
       store: store,
+      barcodeScannerFactory: scanner,
       repository: repository,
       onOpenReport: onOpen,
     ),
@@ -140,6 +172,47 @@ Future<void> _pick(WidgetTester tester, String side, String product) async {
 }
 
 void main() {
+  testWidgets(
+    'scan fills only the chosen side and cancellation keeps the typed query',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(375, 812));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = LocalStore(preferences: _MemoryPreferences());
+      await store.save(_current());
+      final repository = _Repository();
+      addTearDown(repository.close);
+      late _Scanner scanner;
+      await tester.pumpWidget(
+        _screen(store, repository, scanner: () => scanner = _Scanner()),
+      );
+      await tester.pumpAndSettle();
+      await _pick(tester, 'A', 'Oats A');
+      await _tapVisible(tester, find.text('Choose B'));
+      await tester.enterText(find.byType(TextFormField), 'oats');
+      expect(find.text('Search by name'), findsOneWidget);
+      await _tapVisible(tester, find.text('Scan barcode'));
+      expect(find.text('Scan product B'), findsOneWidget);
+      expect(find.text('Front'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('oats'), findsOneWidget);
+      expect(repository.calls, isEmpty);
+      await _tapVisible(tester, find.text('Scan barcode'));
+      expect(scanner.ready, isTrue);
+      scanner.stream.add(const BarcodeDetection('8906090577670', []));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(repository.calls, isEmpty);
+      await tester.tap(find.byKey(const Key('scan-primary')));
+      await tester.pumpAndSettle();
+      expect(repository.calls, ['8906090577670']);
+      expect(find.text('Oats A'), findsOneWidget);
+      expect(find.text('Barcode oats'), findsOneWidget);
+      expect(await store.history(), isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('pick a catalogue product by name and clear the pair', (
     tester,
   ) async {
@@ -153,7 +226,7 @@ void main() {
     await _tapVisible(tester, find.text('Choose B'));
     await tester.enterText(find.byType(TextFormField), 'oats');
     await tester.pumpAndSettle();
-    await _tapVisible(tester, find.text('Search catalogue'));
+    await _tapVisible(tester, find.text('Search by name'));
     await _tapVisible(tester, find.text('Catalogue oats'));
     expect(repository.calls, ['0123456789012']);
     expect(find.text('Barcode oats'), findsOneWidget);
@@ -529,13 +602,35 @@ void main() {
       await tester.pumpAndSettle();
       await _pick(tester, 'A', 'Oats A');
       await _pick(tester, 'B', longer);
-      final a = tester.getRect(find.byKey(const ValueKey('compare-product-A')));
-      final b = tester.getRect(find.byKey(const ValueKey('compare-product-B')));
-      expect(a.height, closeTo(b.height, .1));
-      expect(
-        tester.getRect(find.text('Open report A')).bottom,
-        closeTo(tester.getRect(find.text('Open report B')).bottom, .1),
-      );
+      void checkAlignment() {
+        final cardA = tester.getRect(
+          find.byKey(const ValueKey('compare-product-A')),
+        );
+        final cardB = tester.getRect(
+          find.byKey(const ValueKey('compare-product-B')),
+        );
+        expect(cardA.height, closeTo(cardB.height, .1));
+        final first = tester.getRect(find.text('Open report A'));
+        final second = tester.getRect(find.text('Open report B'));
+        expect(first.bottom, closeTo(second.bottom, .1));
+        expect(first.bottom, lessThan(cardA.bottom));
+        expect(second.bottom, lessThan(cardB.bottom));
+        final dividerA = tester.getRect(
+          find.byKey(const ValueKey('compare-divider-A')),
+        );
+        final dividerB = tester.getRect(
+          find.byKey(const ValueKey('compare-divider-B')),
+        );
+        expect(dividerA.top, closeTo(dividerB.top, .1));
+      }
+
+      checkAlignment();
+      await _tapVisible(tester, find.text('Label details').last);
+      checkAlignment();
+      await _tapVisible(tester, find.text('Label details').last);
+      tester.view.physicalSize = const Size(1180, 820);
+      await tester.pumpAndSettle();
+      checkAlignment();
       expect(tester.takeException(), isNull);
     },
   );

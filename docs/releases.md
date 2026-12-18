@@ -1,5 +1,14 @@
 # Releases
 
+## 1.4.4 scan directly into Compare
+
+Flutter 1.4.4+30 adds a dedicated barcode camera button next to the name
+search workflow for either product. The picker retains manual code entry,
+saved items and recent products. Cancelling the camera preserves the query.
+A comparison scan uses the same confirmation timer and leaves history alone.
+Paired cards now share rows so package names can wrap, images can finish
+loading and details can expand without pushing a report action out of its card.
+
 ## 1.4.3 visual nutrition summary
 
 Flutter 1.4.3+29 fits wide wrappers and tall packages to their original

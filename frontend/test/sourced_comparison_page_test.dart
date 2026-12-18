@@ -220,10 +220,8 @@ void main() {
     await tester.pumpWidget(_app(store, repo, [report]));
     await _tap(tester, find.text('Choose A'));
     expect(find.widgetWithText(ListTile, 'Cleared session'), findsNothing);
-    expect(
-      find.text('Your library is empty. Search above to add a product.'),
-      findsOneWidget,
-    );
+    expect(find.text('Your saved and recent products'), findsNothing);
+    expect(find.text('Scan barcode'), findsOneWidget);
   });
 
   testWidgets(

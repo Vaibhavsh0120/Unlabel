@@ -3,12 +3,15 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/capture/automatic_label_reader.dart';
+import '../../../core/capture/live_barcode_scanner.dart';
 import '../../../core/layout/window_layout.dart';
 import '../../../core/models/comparison_product.dart';
 import '../../../core/network/unlabel_repository.dart';
 import '../../../core/storage/local_store.dart';
 import 'depth_artwork.dart';
 import 'report_presentation.dart';
+import 'scan_landing_page.dart';
 import 'ui_components.dart';
 import 'library_page.dart';
 
@@ -120,6 +123,7 @@ class ComparisonTable {
   final String? sourceLabel;
   String get label =>
       [?sourceLabel, basisDescription(basis, preparation)].join(' · ');
+  String get shortLabel => label.split(' · ').first;
 
   bool compatibleWith(ComparisonTable other) =>
       !referenceOnly &&
@@ -337,6 +341,7 @@ class ComparePage extends StatefulWidget {
   const ComparePage({
     required this.store,
     required this.repository,
+    this.barcodeScannerFactory,
     this.onOpenReport,
     this.onOpenListing,
     this.initialProduct,
@@ -345,6 +350,7 @@ class ComparePage extends StatefulWidget {
   });
   final LocalStore store;
   final UnlabelRepository repository;
+  final LiveBarcodeScanner Function()? barcodeScannerFactory;
   final ValueChanged<ProductReport>? onOpenReport;
   final ValueChanged<ResearchedProduct>? onOpenListing;
   final ComparisonProduct? initialProduct;
@@ -515,6 +521,7 @@ class _ComparePageState extends State<ComparePage> {
         query: query,
         store: widget.store,
         repository: widget.repository,
+        barcodeScannerFactory: widget.barcodeScannerFactory,
         side: index == 0 ? 'A' : 'B',
         sessionReports: widget.sessionReports,
       ),
@@ -634,36 +641,83 @@ class _ComparePageState extends State<ComparePage> {
             final stack =
                 constraints.maxWidth < 280 ||
                 MediaQuery.textScalerOf(context).scale(16) > 22;
-            final cards = [
+            final compact =
+                !stack &&
+                (!WindowLayout.desktop(context) || constraints.maxWidth < 880);
+            final inset = EdgeInsets.symmetric(
+              horizontal: compact ? 14 : 22,
+              vertical: compact ? 12 : 18,
+            );
+            final cardWidth = stack
+                ? constraints.maxWidth
+                : (constraints.maxWidth - 12) / 2;
+            final rows = [
               for (var index = 0; index < 2; index++)
-                _productCard(
+                _cardRows(
                   index,
-                  compact:
-                      !stack &&
-                      (!WindowLayout.desktop(context) ||
-                          constraints.maxWidth < 880),
-                  cardWidth: stack
-                      ? constraints.maxWidth
-                      : (constraints.maxWidth - 12) / 2,
-                  alignFooter: !stack,
+                  compact: compact,
+                  stacked: stack,
+                  contentWidth: cardWidth - inset.horizontal,
                 ),
             ];
-            return stack
-                ? Column(
-                    children: [cards[0], const SizedBox(height: 12), cards[1]],
-                  )
-                // Measure the wrapped controls at their actual widths. A
-                // dropdown can be taller than its predicted intrinsic height.
-                : Table(
-                    defaultVerticalAlignment:
-                        TableCellVerticalAlignment.intrinsicHeight,
-                    columnWidths: const {1: FixedColumnWidth(12)},
-                    children: [
-                      TableRow(
-                        children: [cards[0], const SizedBox.shrink(), cards[1]],
+            if (stack) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final index in [0, 1]) ...[
+                    if (index == 1) const SizedBox(height: 12),
+                    _cardShell(
+                      index,
+                      child: Padding(
+                        padding: inset,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: rows[index],
+                        ),
                       ),
+                    ),
+                  ],
+                ],
+              );
+            }
+            // Each pair of cells shares the taller cell's actual height.
+            // The two surfaces follow that table even during image loads,
+            // label expansion or a change to the selected nutrition table.
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _cardShell(0)),
+                      const SizedBox(width: 12),
+                      Expanded(child: _cardShell(1)),
                     ],
-                  );
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: Padding(
+                    padding: inset,
+                    child: Table(
+                      columnWidths: {
+                        1: FixedColumnWidth(12 + inset.horizontal),
+                      },
+                      children: [
+                        for (var i = 0; i < rows.first.length; i++)
+                          TableRow(
+                            children: [
+                              rows[0][i],
+                              const SizedBox.shrink(),
+                              rows[1][i],
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
           },
         ),
         if (both) ...[
@@ -867,19 +921,42 @@ class _ComparePageState extends State<ComparePage> {
     );
   }
 
-  Widget _productCard(
+  Widget _cardShell(int index, {Widget? child}) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final side = index == 0 ? 'A' : 'B';
+    return Card(
+      key: ValueKey('compare-product-$side'),
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: _accent(side).withValues(alpha: .24)),
+      ),
+      color: theme.brightness == Brightness.dark
+          ? colors.surfaceContainerLow
+          : colors.surfaceContainerLowest,
+      child: child,
+    );
+  }
+
+  String? _photoUrl(ComparisonProduct? product) {
+    final report = product?.report;
+    return report == null
+        ? product?.listing?.imageUrl
+        : ReportImageDescriptor.fromReport(report)?.url;
+  }
+
+  // Keep the same six rows for an empty slot, a report and a listing.
+  List<Widget> _cardRows(
     int index, {
     required bool compact,
-    required bool alignFooter,
-    required double cardWidth,
+    required bool stacked,
+    required double contentWidth,
   }) {
     final product = _products[index];
     final report = product?.report;
     final listing = product?.listing;
     final alternative = _options[product];
-    // Collapse during the table's unbounded first pass, then absorb any
-    // spare height in the shorter card so both footers line up.
-    const gap = Flexible(child: Align(child: SizedBox.shrink()));
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final side = index == 0 ? 'A' : 'B';
@@ -895,16 +972,17 @@ class _ComparePageState extends State<ComparePage> {
         : listing != null && widget.onOpenListing != null
         ? () => widget.onOpenListing!(listing)
         : null;
-    final imageUrl =
-        listing?.imageUrl ??
-        (report == null ? null : ReportImageDescriptor.fromReport(report)?.url);
+    final imageUrl = _photoUrl(product);
+    final reservePhoto =
+        imageUrl != null ||
+        (!stacked && _photoUrl(_products[1 - index]) != null);
     final dimension = product == null
         ? (compact ? 52.0 : 72.0)
-        : imageUrl == null
+        : !reservePhoto
         ? (compact ? 72.0 : 104.0)
-        : compact || !alignFooter
-        ? (cardWidth - (compact ? 28 : 44)).clamp(84.0, 248.0)
-        : (cardWidth * .36).clamp(150.0, 210.0);
+        : compact || stacked
+        ? contentWidth.clamp(0.0, 248.0)
+        : (contentWidth * .39).clamp(150.0, 210.0);
     final metadata = [
       if (product?.brand != null &&
           !product!.name.toLowerCase().startsWith(product.brand!.toLowerCase()))
@@ -947,7 +1025,7 @@ class _ComparePageState extends State<ComparePage> {
         ],
       ],
     );
-    final photo = report != null
+    final image = report != null
         ? StoredProductPhoto(report: report, size: dimension, zoom: true)
         : listing != null && imageUrl != null
         ? ProductPhotoFrame(
@@ -976,259 +1054,261 @@ class _ComparePageState extends State<ComparePage> {
               size: compact ? 38 : 48,
             ),
           );
-    return Card(
-      key: ValueKey('compare-product-$side'),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: accent.withValues(alpha: .24)),
+    final photo = SizedBox.square(
+      dimension: dimension,
+      child: Center(child: image),
+    );
+    return [
+      Row(
+        children: [
+          Container(
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: accent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              side,
+              style: TextStyle(
+                color: theme.brightness == Brightness.dark
+                    ? const Color(0xff10251e)
+                    : Colors.white,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          if (product != null)
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                  ),
+                  onPressed: () => _choose(index),
+                  child: Text('Change $side'),
+                ),
+              ),
+            ),
+        ],
       ),
-      color: theme.brightness == Brightness.dark
-          ? colors.surfaceContainerLow
-          : colors.surfaceContainerLowest,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          compact ? 14 : 22,
-          compact ? 12 : 18,
-          compact ? 14 : 22,
-          compact ? 14 : 20,
+      InkWell(
+        key: ValueKey('compare-report-$side'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: product == null ? () => _choose(index) : open,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: compact || product == null || stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(child: photo),
+                    const SizedBox(height: 8),
+                    identity,
+                  ],
+                )
+              : Row(
+                  children: [
+                    photo,
+                    const SizedBox(width: 14),
+                    Expanded(child: identity),
+                  ],
+                ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+      ),
+      if (product == null) ...[
+        const SizedBox(height: 16),
+        const SizedBox.shrink(),
+        const SizedBox.shrink(),
+      ] else ...[
+        Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Container(
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    side,
-                    style: TextStyle(
-                      color: theme.brightness == Brightness.dark
-                          ? const Color(0xff10251e)
-                          : Colors.white,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                if (product != null)
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                        ),
-                        onPressed: () => _choose(index),
-                        child: Text('Change $side'),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            if (product == null && alignFooter) gap,
-            InkWell(
-              key: ValueKey('compare-report-$side'),
-              borderRadius: BorderRadius.circular(12),
-              onTap: product == null ? () => _choose(index) : open,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: compact || product == null || !alignFooter
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(child: photo),
-                          const SizedBox(height: 8),
-                          identity,
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          photo,
-                          const SizedBox(width: 14),
-                          Expanded(child: identity),
-                        ],
-                      ),
+            Divider(key: ValueKey('compare-divider-$side'), height: 22),
+            Text(
+              listing != null
+                  ? listing.referencePack != null
+                        ? 'Weight unconfirmed'
+                        : _tableIds[index] == 'wrapper'
+                        ? 'Partial wrapper'
+                        : 'Website listing'
+                  : report!.isHistorical
+                  ? 'Catalogue facts'
+                  : 'Current label',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: accent,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            if (alignFooter && product == null) gap,
-            if (product != null) ...[
-              const Divider(height: 22),
-              Text(
-                listing != null
-                    ? listing.referencePack != null
-                          ? 'Weight unconfirmed'
-                          : _tableIds[index] == 'wrapper'
-                          ? 'Partial wrapper'
-                          : 'Website listing'
-                    : report!.isHistorical
-                    ? 'Catalogue facts'
-                    : 'Current label',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: accent,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              if (alternative != null) ...[
-                Text(
-                  listing == null
-                      ? 'Same barcode, different pack'
-                      : 'Different barcode',
-                  style: theme.textTheme.bodySmall,
-                ),
-                TextButton(
-                  onPressed:
-                      _products[1 - index]?.listing?.entryId ==
-                          alternative.entryId
-                      ? null
-                      : () {
-                          _setProduct(
-                            index,
-                            ComparisonProduct.listing(alternative),
-                          );
-                          _compare();
-                        },
-                  child: Text(
-                    'Use ${alternative.quantity} ${listing == null ? 'listing' : 'reference'}',
-                  ),
-                ),
-              ] else if (useSource ? sources.length <= 1 : tables.length <= 1)
-                Text(
-                  (useSource
-                          ? _source(index)?.basisLabel
-                          : _table(index)?.label) ??
-                      'Nutrition table unavailable',
-                  style: theme.textTheme.bodySmall,
-                ),
-              if (useSource && sources.length > 1) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  key: ValueKey(
-                    'source-$index:${product.id}:${_sourceIds[index]}',
-                  ),
-                  initialValue: _sourceIds[index],
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Source & table',
-                  ),
-                  itemHeight: null,
-                  selectedItemBuilder: (_) => [
-                    for (final source in sources)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          source.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  items: [
-                    for (final source in sources)
-                      DropdownMenuItem(
-                        value: source.id,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(source.label),
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    setState(() => _sourceIds[index] = value);
-                    _compare();
-                  },
-                ),
-              ] else if (!useSource && tables.length > 1) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  key: ValueKey('$index:${product.id}:${_tableIds[index]}'),
-                  initialValue: _tableIds[index],
-                  isExpanded: true,
-                  decoration: InputDecoration(labelText: 'Table for $side'),
-                  itemHeight: null,
-                  items: [
-                    for (final table in tables)
-                      DropdownMenuItem(
-                        value: table.id,
-                        child: Text(
-                          table.label,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _tableIds[index] = value),
-                ),
-              ],
-              if (alignFooter) gap,
-              Theme(
-                data: theme.copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(bottom: 8),
-                  title: Text(
-                    'Label details',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  children: [
-                    if (report != null) ...[
-                      Text(report.basisLabel, style: theme.textTheme.bodySmall),
-                      if (useSource)
-                        Text(
-                          _source(index)!.label,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      for (final source in report.sourceLabels)
-                        Text(source, style: theme.textTheme.bodySmall),
-                    ] else if (listing != null) ...[
-                      Text(
-                        '${listing.provider} · ${listing.retrievedAt.split('T').first}',
-                      ),
-                      SelectableText(
-                        listing.sourceUrl,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-            if (product == null) ...[
-              const SizedBox(height: 16),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: theme.brightness == Brightness.dark
-                      ? const Color(0xff10251e)
-                      : Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 12,
-                  ),
-                ),
-                onPressed: () => _choose(index),
-                child: Text('Choose $side'),
-              ),
-            ] else if (open != null)
-              TextButton(
-                style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                onPressed: open,
-                child: Text('Open report $side'),
-              ),
+            const SizedBox(height: 4),
           ],
         ),
-      ),
-    );
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (alternative != null) ...[
+              Text(
+                listing == null
+                    ? 'Same barcode, different pack'
+                    : 'Different barcode',
+                style: theme.textTheme.bodySmall,
+              ),
+              TextButton(
+                onPressed:
+                    _products[1 - index]?.listing?.entryId ==
+                        alternative.entryId
+                    ? null
+                    : () {
+                        _setProduct(
+                          index,
+                          ComparisonProduct.listing(alternative),
+                        );
+                        _compare();
+                      },
+                child: Text(
+                  'Use ${alternative.quantity} ${listing == null ? 'listing' : 'reference'}',
+                ),
+              ),
+            ] else if (useSource ? sources.length <= 1 : tables.length <= 1)
+              Text(
+                (useSource
+                        ? _source(index)?.basisLabel
+                        : _table(index)?.label) ??
+                    'Nutrition table unavailable',
+                style: theme.textTheme.bodySmall,
+              ),
+            if (useSource && sources.length > 1) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: ValueKey(
+                  'source-$index:${product.id}:${_sourceIds[index]}',
+                ),
+                initialValue: _sourceIds[index],
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Source & table'),
+                itemHeight: null,
+                selectedItemBuilder: (_) => [
+                  for (final source in sources)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        source.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                items: [
+                  for (final source in sources)
+                    DropdownMenuItem(
+                      value: source.id,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text(source.label),
+                      ),
+                    ),
+                ],
+                onChanged: (value) {
+                  setState(() => _sourceIds[index] = value);
+                  _compare();
+                },
+              ),
+            ] else if (!useSource && tables.length > 1) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: ValueKey('$index:${product.id}:${_tableIds[index]}'),
+                initialValue: _tableIds[index],
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: 'Table for $side',
+                  contentPadding: compact
+                      ? const EdgeInsets.symmetric(horizontal: 10, vertical: 14)
+                      : null,
+                ),
+                itemHeight: null,
+                selectedItemBuilder:
+                    compact &&
+                        tables.map((t) => t.shortLabel).toSet().length ==
+                            tables.length
+                    ? (_) => [
+                        for (final table in tables)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              table.shortLabel,
+                              semanticsLabel: table.label,
+                              style: theme.textTheme.bodyMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ]
+                    : null,
+                items: [
+                  for (final table in tables)
+                    DropdownMenuItem(
+                      value: table.id,
+                      child: Text(
+                        table.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) => setState(() => _tableIds[index] = value),
+              ),
+            ],
+          ],
+        ),
+        Theme(
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            title: Text('Label details', style: theme.textTheme.bodySmall),
+            children: [
+              if (report != null) ...[
+                Text(report.basisLabel, style: theme.textTheme.bodySmall),
+                if (useSource)
+                  Text(_source(index)!.label, style: theme.textTheme.bodySmall),
+                for (final source in report.sourceLabels)
+                  Text(source, style: theme.textTheme.bodySmall),
+              ] else if (listing != null) ...[
+                Text(
+                  '${listing.provider} · ${listing.retrievedAt.split('T').first}',
+                ),
+                SelectableText(
+                  listing.sourceUrl,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+      if (product == null)
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: accent,
+            foregroundColor: theme.brightness == Brightness.dark
+                ? const Color(0xff10251e)
+                : Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+          ),
+          onPressed: () => _choose(index),
+          child: Text('Choose $side'),
+        )
+      else if (open != null)
+        TextButton(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: open,
+          child: Text('Open report $side'),
+        )
+      else
+        const SizedBox.shrink(),
+    ];
   }
 
   Color _accent(String side) {

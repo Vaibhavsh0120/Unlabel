@@ -3,6 +3,7 @@ part of 'compare_page.dart';
 class _ProductPicker extends StatefulWidget {
   const _ProductPicker({
     required this.query,
+    required this.barcodeScannerFactory,
     required this.store,
     required this.repository,
     required this.side,
@@ -11,6 +12,7 @@ class _ProductPicker extends StatefulWidget {
   final LocalStore store;
   final UnlabelRepository repository;
   final String side, query;
+  final LiveBarcodeScanner Function()? barcodeScannerFactory;
   final List<ProductReport> sessionReports;
   @override
   State<_ProductPicker> createState() => _ProductPickerState();
@@ -96,6 +98,7 @@ class _ProductPickerState extends State<_ProductPicker> {
   final _listings = <ResearchedCandidate>[];
   String? _catalogueCursor, _listingCursor;
   bool _searched = false;
+  bool _showValidation = false;
   int _generation = 0;
 
   String get _query => _input.text.trim();
@@ -113,7 +116,11 @@ class _ProductPickerState extends State<_ProductPicker> {
   }
 
   Future<void> _search({bool more = false}) async {
-    if (_fetching || !_form.currentState!.validate()) return;
+    if (_fetching) return;
+    if (!_form.currentState!.validate()) {
+      setState(() => _showValidation = true);
+      return;
+    }
     FocusScope.of(context).unfocus();
     if (!_byName) return _open(barcode: _query);
     final generation = ++_generation;
@@ -167,7 +174,42 @@ class _ProductPickerState extends State<_ProductPicker> {
     }
   }
 
-  Future<void> _open({String? barcode, String? entryId}) async {
+  Future<void> _scan() async {
+    if (_fetching) return;
+    FocusScope.of(context).unfocus();
+    final generation = ++_generation;
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        fullscreenDialog: true,
+        builder: (routeContext) => ScanLandingPage(
+          comparisonSide: widget.side,
+          reader: AutomaticLabelReader(widget.repository),
+          barcodeScannerFactory: widget.barcodeScannerFactory,
+          onResult: (result, _) async {
+            if (routeContext.mounted &&
+                ModalRoute.isCurrentOf(routeContext) == true) {
+              Navigator.pop(routeContext, result.barcode);
+            }
+          },
+        ),
+      ),
+    );
+    if (!mounted ||
+        generation != _generation ||
+        code == null ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    _input.text = code;
+    _changed(code);
+    await _open(barcode: code, scanned: true);
+  }
+
+  Future<void> _open({
+    String? barcode,
+    String? entryId,
+    bool scanned = false,
+  }) async {
     if (_fetching) return;
     final generation = ++_generation;
     setState(() {
@@ -197,13 +239,30 @@ class _ProductPickerState extends State<_ProductPicker> {
             (item) => item.matchesExactBarcode(barcode),
           );
           if (exact.isEmpty) rethrow;
-          setState(() {
-            _listings
-              ..clear()
-              ..addAll(exact);
-            _searched = true;
-          });
-          return;
+          if (scanned && exact.length == 1) {
+            final candidate = exact.single;
+            final listing = await widget.repository.loadResearchProduct(
+              candidate.entryId,
+            );
+            if (listing.entryId != candidate.entryId ||
+                listing.barcode != candidate.barcode ||
+                listing.match != 'exact_sku' ||
+                listing.conflictFields.isNotEmpty) {
+              throw const AppFailure(
+                'invalid_response',
+                'Check the barcode and try again.',
+              );
+            }
+            product = ComparisonProduct.listing(listing);
+          } else {
+            setState(() {
+              _listings
+                ..clear()
+                ..addAll(exact);
+              _searched = true;
+            });
+            return;
+          }
         }
       }
       if (mounted &&
@@ -274,11 +333,14 @@ class _ProductPickerState extends State<_ProductPicker> {
               child: TextFormField(
                 controller: _input,
                 onChanged: _changed,
-                autovalidateMode: AutovalidateMode.onUnfocus,
+                autovalidateMode: _showValidation
+                    ? AutovalidateMode.onUserInteraction
+                    : AutovalidateMode.disabled,
                 textInputAction: TextInputAction.search,
                 maxLength: 128,
                 decoration: InputDecoration(
                   labelText: 'Name, brand or barcode',
+                  prefixIcon: const Icon(Icons.search_rounded),
                   counterText: '',
                   errorMaxLines: 4,
                   suffixIcon: _query.isEmpty
@@ -321,9 +383,16 @@ class _ProductPickerState extends State<_ProductPicker> {
                 _fetching
                     ? 'Looking up…'
                     : _query.isEmpty || _byName
-                    ? 'Search catalogue'
+                    ? 'Search by name'
                     : 'Look up barcode',
               ),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const Key('compare-scan-barcode'),
+              onPressed: _fetching ? null : _scan,
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              label: const Text('Scan barcode'),
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),
@@ -375,7 +444,7 @@ class _ProductPickerState extends State<_ProductPicker> {
                 onPressed: _fetching ? null : () => _search(more: true),
                 child: const Text('More results'),
               ),
-            if (local.isNotEmpty || _query.isEmpty) ...[
+            if (local.isNotEmpty || (_loading && _query.isEmpty)) ...[
               const SizedBox(height: 20),
               Text(
                 'Your saved and recent products',
@@ -383,12 +452,7 @@ class _ProductPickerState extends State<_ProductPicker> {
               ),
               if (_loading)
                 const BusyNotice('Loading your library…')
-              else if (_items.isEmpty) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  'Your library is empty. Search above to add a product.',
-                ),
-              ] else
+              else
                 for (final item in local)
                   _match(
                     item.report.name,
