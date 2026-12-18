@@ -14,6 +14,23 @@ snapshots are recovery history. Do not edit the original `popular-india-v1` bund
 
 ## December 2026 India additions
 
+The [two packet records](769aa9c9e967cf7ce0a45d33583ee78efce0437674e64e8ca9b2e9341847e281/plan.json)
+add two visually checked EAN-13 identities without replacing older observations.
+The [transcription](../../../frontend/web/pack-notes-2026-12-18.txt) contains
+product facts only. No submitted photos are distributed.
+
+* **8906090577670** is one Too Yumm! Moong Dal pouch. Only the count and
+  variant are known. Its direct table and declarations stay empty. The
+  separate [Instamart 140 g listing](https://instamart.in/p/too-yumm-moong-dal-namkeen-35-less-saturated-fats-no-palm-oil-healthy-munchies-BHGVU0AIT4)
+  has a different EAN. The client checks the referenced entry, brand, family,
+  barcode and quantity before showing it as a reference.
+* **8901725016265** appears on a ₹10 Sunfeast Dark Fantasy Bourbon wrapper.
+  [BigBasket](https://business.bigbasket.com/pd/30008604/sunfeast-dark-fantasy-bourbon-chocolate-cream-biscuits-60-g/)
+  lists 55.8 g for that code. An older catalogue entry says 65 g. The five
+  visible amounts per 100 g live in `metadata.evidence.wrapper_per_100_g`
+  alongside the matching barcode and transcription URL. Amounts are in g
+  except sodium in mg. Keep them separate from all retailer declarations.
+
 The first two additive batches added 200 distinct retail listings and their
 source image descriptors. The 118 barcode matches were read back through the
 hosted barcode endpoint. All 200 details and image descriptors matched the

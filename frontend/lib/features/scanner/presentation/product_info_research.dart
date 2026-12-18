@@ -3,17 +3,38 @@ part of 'product_info_page.dart';
 class _ResearchContent extends StatelessWidget with _ListingText {
   const _ResearchContent({
     required this.product,
+    this.reference,
     this.repository,
     this.frontClaims = const [],
   });
   @override
   final ResearchedProduct product;
+  final Future<ResearchedProduct?>? reference;
   final UnlabelRepository? repository;
   final List<String> frontClaims;
 
   @override
   Widget build(BuildContext context) {
+    if (reference == null) return _results(context, null);
+    return FutureBuilder<ResearchedProduct?>(
+      key: ValueKey(product.entryId),
+      future: reference,
+      builder: (context, snapshot) => _results(
+        context,
+        snapshot.data,
+        loading: snapshot.connectionState == ConnectionState.waiting,
+      ),
+    );
+  }
+
+  Widget _results(
+    BuildContext context,
+    ResearchedProduct? other, {
+    bool loading = false,
+  }) {
     final theme = Theme.of(context);
+    final wrapper = product.wrapperRows;
+    final referenceSize = product.referencePack?.quantity;
     final conflicts = product.metadata['conflicts'];
     final hasConflict =
         product.conflictFields.isNotEmpty ||
@@ -25,24 +46,38 @@ class _ResearchContent extends StatelessWidget with _ListingText {
           name: product.name,
           brand: product.brand,
           variant: product.variant,
-          quantity: product.quantity,
+          quantity: referenceSize == null
+              ? product.quantity
+              : '${product.quantity} · $referenceSize pack pictured',
           barcode: product.barcode,
           imageUrl: product.imageUrl,
           imageDescription:
               '${product.imageAttribution ?? ''}. ${product.imageLicense ?? ''}',
         ),
         const SizedBox(height: 16),
-        _SourceSummary(product: product),
+        if (referenceSize == null)
+          _SourceSummary(product: product)
+        else
+          ResultsSummaryCard(
+            count: product.packStatements.length,
+            heading: 'Pack wording',
+            message: product.packStatements.join(' · '),
+            qualification: 'Check the net weight and panel on your pouch.',
+          ),
         const StudioSectionTitle(StudioSection.sources, 'Evidence at a glance'),
         ResultsFactsGrid(
           children: [
             ResultsFact(
               icon: 'document-text',
               title: 'Ingredient declaration',
-              detail: product.section('ingredients') == null
+              detail: other != null
+                  ? 'Separate ${other.quantity} label'
+                  : product.section('ingredients') == null
                   ? 'Not declared in this source'
                   : 'Original wording available.',
-              status: product.section('ingredients') == null
+              status: other != null
+                  ? 'Reference'
+                  : product.section('ingredients') == null
                   ? 'Unknown'
                   : 'Recorded',
               uncertain: product.section('ingredients') == null,
@@ -50,13 +85,17 @@ class _ResearchContent extends StatelessWidget with _ListingText {
             ResultsFact(
               icon: 'fire',
               title: 'Nutrition tables',
-              detail: switch (product.tables.length) {
-                0 => 'Check the panel on your pack.',
-                1 => 'One table with its original serving basis.',
-                _ =>
-                  '${product.tables.length} tables with separate serving bases.',
-              },
-              status: product.tables.isEmpty
+              detail: other != null
+                  ? 'Separate ${other.quantity} label'
+                  : switch (product.tables.length) {
+                      0 => 'Check the panel on your pack.',
+                      1 => 'One table with its original serving basis.',
+                      _ =>
+                        '${product.tables.length} tables with separate serving bases.',
+                    },
+              status: other != null
+                  ? 'Reference'
+                  : product.tables.isEmpty
                   ? 'Unavailable'
                   : 'Source attached',
               uncertain: product.tables.isEmpty,
@@ -83,10 +122,31 @@ class _ResearchContent extends StatelessWidget with _ListingText {
           const StudioSectionTitle(StudioSection.claims, 'On the pack'),
           _PackStatements(product: product),
         ],
-        if (product.tables.isNotEmpty) ...[
+        if (wrapper.isNotEmpty) ...[
           const StudioSectionTitle(
             StudioSection.nutrition,
-            'Nutrition snapshot',
+            'Printed on the wrapper',
+          ),
+          ResultsSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                NutritionChart(rows: wrapper, basis: 'Per 100 g'),
+                const SizedBox(height: 10),
+                Text(
+                  'Partial panel · ${wrapper.length} visible values. The retailer lists different amounts.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (product.tables.isNotEmpty) ...[
+          StudioSectionTitle(
+            StudioSection.nutrition,
+            wrapper.isEmpty
+                ? 'Nutrition snapshot'
+                : 'Retailer nutrition · ${product.quantity}',
           ),
           if (product.metadata['pack_family'] is String)
             _PackOptions(product: product, repository: repository),
@@ -106,7 +166,31 @@ class _ResearchContent extends StatelessWidget with _ListingText {
             'Full nutrition tables',
           ),
         ] else
-          const StudioSectionTitle(StudioSection.nutrition, 'Nutrition'),
+          StudioSectionTitle(
+            StudioSection.nutrition,
+            referenceSize == null
+                ? 'Nutrition'
+                : 'Nutrition · $referenceSize reference',
+          ),
+        if (loading)
+          const LinearProgressIndicator()
+        else if (referenceSize != null && other == null)
+          const Text(
+            'Reference unavailable. Check the label or try another pack size.',
+          ),
+        if (other != null) ...[
+          _ReferenceHeading(other),
+          ResultsSurface(
+            child: NutritionChart(
+              rows: (other.tables.first['rows'] as List).cast<JsonMap>(),
+              basis: basisDescription(
+                other.tables.first['basis'],
+                other.tables.first['preparation'],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (product.tables.isEmpty && product.metadata['pack_family'] is String)
           _PackOptions(product: product, repository: repository)
         else
@@ -192,11 +276,19 @@ class _ResearchContent extends StatelessWidget with _ListingText {
           ),
         ),
         const SizedBox(height: 16),
-        const StudioSectionTitle(
+        StudioSectionTitle(
           StudioSection.ingredients,
-          'Ingredients & allergens',
+          referenceSize != null
+              ? 'Ingredients · $referenceSize reference'
+              : wrapper.isEmpty
+              ? 'Ingredients & allergens'
+              : 'Retailer ingredients',
         ),
-        _SourceDeclarations(product: product),
+        if (other != null) _ReferenceHeading(other),
+        if (loading)
+          const LinearProgressIndicator()
+        else
+          _SourceDeclarations(product: other ?? product),
         const StudioSectionTitle(StudioSection.sources, 'Source'),
         _selectable(
           product.sourceUrl,
@@ -441,6 +533,19 @@ mixin _ListingText {
             style: theme.textTheme.bodySmall,
           ),
       ],
+    ),
+  );
+}
+
+class _ReferenceHeading extends StatelessWidget {
+  const _ReferenceHeading(this.pack);
+  final ResearchedProduct pack;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(
+      'Different barcode · ${pack.barcode}. Check your pouch before using these figures or allergen details.',
+      style: Theme.of(context).textTheme.bodySmall,
     ),
   );
 }

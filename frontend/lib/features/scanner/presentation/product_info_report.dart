@@ -185,6 +185,16 @@ class _ReportContentState extends State<_ReportContent> {
     final theme = Theme.of(context);
     final photo = ReportImageDescriptor.fromReport(report);
     final listing = _otherSource;
+    final wrapper = _reviewPack?.wrapperRows ?? const <JsonMap>[];
+    final printed = wrapper.isEmpty ? null : _reviewPack;
+    final showReferenceIngredients =
+        printed != null &&
+        printed.section('ingredients') != null &&
+        [report.ingredients, report.contains, report.mayContain].every(
+          (field) =>
+              field.text == null &&
+              !const ['conflict', 'not_comparable'].contains(field.status),
+        );
     final sourcedTable = report.nutrients.isEmpty && listing != null
         ? listing.tables.firstOrNull
         : null;
@@ -202,17 +212,20 @@ class _ReportContentState extends State<_ReportContent> {
           ? ComparisonProduct.listing(listing)
           : ComparisonProduct.report(report),
       key: const Key('report-product-card'),
-      name: report.name,
+      name: printed?.metadata['pack_family'] as String? ?? report.name,
       brand: report.brand,
       variant: report.variant,
-      quantity:
-          report.quantity ??
-          (listing?.quantity == null
-              ? null
-              : "${listing!.quantity} · dated listing"),
+      quantity: wrapper.isNotEmpty && report.quantity != null
+          ? '${report.quantity} · earlier catalogue'
+          : report.quantity ??
+                (listing?.quantity == null
+                    ? null
+                    : "${listing!.quantity} · dated listing"),
       photo: widget.sessionPhoto,
-      imageUrl: photo?.url ?? listing?.imageUrl,
-      imageDescription: photo == null
+      imageUrl: printed?.imageUrl ?? photo?.url ?? listing?.imageUrl,
+      imageDescription: printed?.imageUrl != null
+          ? printed?.imageAttribution
+          : photo == null
           ? listing?.imageAttribution
           : '${photo.attribution}. ${photo.license}.',
       barcode: report.barcode,
@@ -318,6 +331,15 @@ class _ReportContentState extends State<_ReportContent> {
             ResultsSelectableText(photo.licenseUrl),
             const SizedBox(height: 12),
           ],
+          if (printed != null) ...[
+            Text('Retailer reference · ${printed.quantity}'),
+            ResultsSelectableText(printed.sourceUrl),
+            if (printed.metadata['evidence'] case {
+              'wrapper_url': final String url,
+            })
+              ResultsSelectableText(url),
+            const SizedBox(height: 12),
+          ],
           const Text(
             'These explanations describe the supplied label facts. They do not establish a health score, allergy safety or regulatory compliance.',
           ),
@@ -340,8 +362,26 @@ class _ReportContentState extends State<_ReportContent> {
         listing: listing,
         showDeclarations: showDeclarations,
       ),
-      const StudioSectionTitle(StudioSection.nutrition, 'Nutrition snapshot'),
+      StudioSectionTitle(
+        StudioSection.nutrition,
+        wrapper.isEmpty ? 'Nutrition snapshot' : 'Printed on the wrapper',
+      ),
       if (_reviewPack case final pack?) ...[
+        if (wrapper.isNotEmpty) ...[
+          Text(
+            pack.packStatements.join(' · '),
+            style: theme.textTheme.titleSmall,
+          ),
+          const SizedBox(height: 10),
+          ResultsSurface(
+            child: NutritionChart(rows: wrapper, basis: 'Per 100 g'),
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Partial panel for this barcode. The earlier catalogue entry has a different pack size.',
+          ),
+          const SizedBox(height: 12),
+        ],
         _PackOptions(
           product: pack,
           repository: widget.repository,
@@ -365,6 +405,7 @@ class _ReportContentState extends State<_ReportContent> {
         _SugarReality(sugar: report.sugar!),
       ],
       const StudioSectionTitle(StudioSection.claims, 'Claim check'),
+      if (printed != null) _PackStatements(product: printed),
       if (listing != null && listing.packStatements.isNotEmpty) ...[
         _PackStatements(product: listing),
         const SizedBox(height: 12),
@@ -395,7 +436,18 @@ class _ReportContentState extends State<_ReportContent> {
       asideSection: StudioSection.ingredients,
       main: [...core, ...lower],
       aside: [
-        if (showDeclarations)
+        if (showReferenceIngredients) ...[
+          Text(
+            'Retailer reference · ${printed.quantity}',
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'The wrapper shows different nutrition values. Check your pack for ingredients and allergens.',
+          ),
+          const SizedBox(height: 12),
+          _SourceDeclarations(product: printed),
+        ] else if (showDeclarations)
           _SourceDeclarations(product: listing)
         else
           ResultsSurface(
@@ -422,7 +474,7 @@ class _ReportContentState extends State<_ReportContent> {
           ),
           _IngredientPreview(report: report),
         ],
-        if (!showDeclarations) ...[
+        if (!showDeclarations && !showReferenceIngredients) ...[
           const SizedBox(height: 14),
           allergen,
           const StudioSectionTitle(
@@ -433,7 +485,8 @@ class _ReportContentState extends State<_ReportContent> {
           ingredients,
         ],
         const SizedBox(height: 14),
-        if (listing != null) const Text('Original catalogue report'),
+        if (listing != null || printed != null)
+          const Text('Original catalogue report'),
         unknown,
         const StudioSectionTitle(
           StudioSection.sources,

@@ -55,6 +55,9 @@ class ProductInfoPage extends StatelessWidget {
     super.key,
   }) : _content = _ResearchContent(
          product: product,
+         reference: product.referencePack == null
+             ? null
+             : repository?.packReference(product),
          repository: repository,
          frontClaims: frontClaims,
        );

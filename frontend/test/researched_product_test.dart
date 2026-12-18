@@ -343,7 +343,138 @@ class _Preferences implements PreferencesAdapter {
   Future<void> remove(String key) async {}
 }
 
+class _Packs extends _Repository {
+  _Packs() {
+    const root = '../data/catalogue/research-batches';
+    final pointer = jsonDecode(File('$root/current.json').readAsStringSync());
+    final bytes = File(
+      '$root/${pointer['snapshot_sha256']}/observations.jsonl.gz',
+    ).readAsBytesSync();
+    const codes = ['8906090577670', '8906090573658', '8901725016265'];
+    for (final line in const LineSplitter().convert(
+      utf8.decode(gzip.decode(bytes)),
+    )) {
+      if (!codes.any(line.contains)) continue;
+      final record = jsonDecode(line) as JsonMap;
+      final product = ResearchedProduct.fromJson({
+        'schema_version': '1',
+        'status': 'found',
+        'entry_id': record['observation_id'],
+        'observation': record,
+      });
+      if (codes.contains(product.barcode)) byCode[product.barcode!] = product;
+    }
+  }
+
+  final byCode = <String, ResearchedProduct>{};
+
+  @override
+  Future<ResearchedProduct> loadResearchProduct(String entryId) async =>
+      byCode.values.singleWhere((p) => p.entryId == entryId);
+}
+
 void main() {
+  testWidgets(
+    'barcode-linked pack references remain separate on narrow screens',
+    (tester) async {
+      final packs = _Packs();
+      addTearDown(packs.close);
+      final pouch = packs.byCode['8906090577670']!;
+      final other = await packs.packReference(pouch);
+      expect(other?.barcode, '8906090573658');
+      expect(other?.section('ingredients'), contains('Rice Bran'));
+      expect(pouch.tables, isEmpty);
+      expect(pouch.section('ingredients'), isNull);
+      expect(pouch.packStatements, contains('No Palm Oil'));
+      await tester.binding.setSurfaceSize(const Size(375, 812));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ProductInfoPage.research(product: pouch, repository: packs),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Nutrition · 140 g reference'), findsOneWidget);
+      expect(find.text('Ingredients · 140 g reference'), findsOneWidget);
+      expect(
+        find.textContaining('Different barcode · 8906090573658'),
+        findsNWidgets(2),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ComparePage(
+              repository: packs,
+              store: LocalStore(preferences: _Preferences()),
+              initialProduct: ComparisonProduct.listing(pouch),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final choose = find.text('Use 140 g reference');
+      await tester.ensureVisible(choose);
+      await tester.pumpAndSettle();
+      await tester.tap(choose);
+      await tester.pumpAndSettle();
+      expect(find.text(other!.name), findsOneWidget);
+      expect(find.text(pouch.name), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Bourbon wrapper and website never share nutrition rows', (
+    tester,
+  ) async {
+    final packs = _Packs();
+    addTearDown(packs.close);
+    final biscuit = packs.byCode['8901725016265']!;
+    final tables = listingTables(biscuit);
+    expect(tables, hasLength(2));
+    expect(tables.first.values, hasLength(5));
+    expect(tables.first.values['sugars']!.value, 38.4);
+    expect(tables.first.values['added_sugars']!.value, 35);
+    expect(tables.first.values['sodium']!.value, 55);
+    expect(tables.first.values['energy'], isNull);
+    expect(tables.last.values['sugars']!.value, 36.4);
+    expect(tables.last.values['sodium']!.value, 93.2);
+    expect(tables.first.compatibleWith(tables.last), isFalse);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProductInfoPage.research(product: biscuit, repository: packs),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Printed on the wrapper'), findsOneWidget);
+    expect(find.text('Retailer nutrition · 55.8 g'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Compare asks before changing a historical pack size', (
+    tester,
+  ) async {
+    final repository = _ExactRepository()
+      ..reused = true
+      ..pending.complete();
+    addTearDown(repository.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ComparePage(
+            repository: repository,
+            store: LocalStore(preferences: _Preferences()),
+            initialProduct: ComparisonProduct.report(_missingTableReport()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic oats'), findsOneWidget);
+    await tester.tap(find.text('Use 4 kg listing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic protein powder'), findsOneWidget);
+  });
   test(
     'a 12 digit UPC can find the identical EAN-13 listing after a miss',
     () async {
@@ -534,7 +665,7 @@ void main() {
         expect(product.imageUrl, byId[id]?['url'], reason: id);
         expect(
           listingTables(product).length,
-          product.tables.length,
+          product.tables.length + (product.wrapperRows.isEmpty ? 0 : 1),
           reason: id,
         );
       }

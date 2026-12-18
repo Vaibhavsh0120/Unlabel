@@ -872,7 +872,15 @@ class _ScanLandingPageState extends State<ScanLandingPage>
                 ? Icons.fact_check_outlined
                 : Icons.camera_alt_outlined,
           ),
-          label: Text(_primaryLabel, textAlign: TextAlign.center),
+          label: Semantics(
+            hint: switch (_selection) {
+              final code? when _tracking != null =>
+                'Barcode ${code.split('').join(' ')}. Hold still for 2.5 seconds to search automatically.',
+              final code? => 'Barcode ${code.split('').join(' ')}',
+              null => null,
+            },
+            child: Text(_primaryLabel, textAlign: TextAlign.center),
+          ),
         ),
         if (desktop) ...[
           const SizedBox(height: 20),
@@ -1127,57 +1135,12 @@ class _ScanLandingPageState extends State<ScanLandingPage>
                       label: const Text('Retake'),
                     ),
                   ),
-                if ((_previewReady && photo == null) ||
-                    (photo != null && _selection != null))
-                  Positioned(
-                    left: 32,
-                    right: 32,
-                    top: photo != null ? 24 : null,
-                    bottom: photo == null ? 32 : null,
-                    child: IgnorePointer(
-                      child: Center(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: const Color(0xd4102421),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            child: Text(
-                              _previewHint,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
         );
       },
     );
-  }
-
-  String get _previewHint {
-    final code = _selection;
-    if (code != null) {
-      if (_tracking == null || _previewSize.height < 230) return code;
-      final gap = _previewSize.width < 520 ? '\n' : '  ·  ';
-      return '$code${gap}Tap Search or hold still for 2.5 seconds';
-    }
-    return switch (_mode) {
-      0 => 'Keep the front label in the frame',
-      1 => 'Keep nutrition and ingredients in the frame',
-      _ => 'Keep the barcode in focus. Pinch to zoom.',
-    };
   }
 
   Widget _cameraStatus() => LayoutBuilder(

@@ -94,7 +94,30 @@ class _PackOptionsState extends State<_PackOptions> {
             if (widget.selectCurrent) ...[
               Text('Choose your pack', style: theme.textTheme.titleMedium),
               const SizedBox(height: 6),
-              Text('${product.metadata['pack_family']} · ${product.quantity}'),
+              Row(
+                children: [
+                  if (product.imageUrl != null &&
+                      product.wrapperRows.isEmpty) ...[
+                    SizedBox.square(
+                      dimension: 84,
+                      child: Image.network(
+                        product.imageUrl!,
+                        fit: BoxFit.contain,
+                        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                        semanticLabel: product.imageAttribution,
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.inventory_2_outlined),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Text(
+                      '${product.metadata['pack_family']} · ${product.quantity}',
+                    ),
+                  ),
+                ],
+              ),
             ],
             if (notice is String)
               Padding(

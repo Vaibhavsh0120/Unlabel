@@ -1,5 +1,18 @@
 # Releases
 
+## 1.4.2 barcode view and pack references
+
+Flutter 1.4.2+28 leaves the camera and still preview clear of instruction
+panels. Search retains the selected digits in its accessibility hint.
+Tap to search immediately or keep the same live barcode in view for 2.5 seconds.
+
+The [pack notes](../frontend/web/pack-notes-2026-12-18.txt) distinguish
+the printed Bourbon values from a different retailer table. Compare shows
+the wrapper separately and offers the retailer as another table. For Moong
+Dal, the weight is unconfirmed. Its 140 g reference carries a different code
+and requires an explicit selection in Compare. Both lookups use the existing
+1.4.0 API. The two additions bring the active research catalogue to 1,273.
+
 ## 1.4.1 faster sign-in
 
 Flutter 1.4.1+27 reduces a light sign-in scene from 1,846,838 to 146,126

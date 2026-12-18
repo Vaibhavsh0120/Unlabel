@@ -240,6 +240,7 @@ void main() {
       );
       expect(scanner.ready, isTrue);
       expect(camera.ready, isFalse);
+      expect(find.textContaining('Keep the barcode'), findsNothing);
       await _track(tester, scanner, _code, 6);
       final preview = tester.getRect(find.byKey(const Key('scan-preview')));
       final focus = tester.getRect(find.byKey(const Key('barcode-focus')));
@@ -248,6 +249,11 @@ void main() {
       expect(scanner.focusPoints.single.dx, closeTo(.3, .01));
       expect(scanner.focusPoints.single.dy, closeTo(.35, .01));
       expect(find.text('Search'), findsOneWidget);
+      expect(find.textContaining(_code.code), findsNothing);
+      expect(find.textContaining('hold still'), findsNothing);
+      final search = tester.getSemantics(find.byKey(const Key('scan-primary')));
+      expect(search.hint, contains(_code.code.split('').join(' ')));
+      expect(search.hint, contains('2.5 seconds'));
       final progress = find.byKey(const Key('barcode-hold-progress'));
       expect(
         tester.widget<FractionallySizedBox>(progress).widthFactor,

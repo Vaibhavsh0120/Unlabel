@@ -498,4 +498,73 @@ class ResearchedProduct {
 
   JsonMap get metadata =>
       raw['metadata'] is JsonMap ? raw['metadata'] as JsonMap : const {};
+
+  JsonMap get _evidence => switch (metadata['evidence']) {
+    final JsonMap evidence => evidence,
+    _ => const {},
+  };
+
+  // An excerpt belongs to one wrapper. Never patch a retailer's table with it.
+  List<JsonMap> get wrapperRows {
+    final amounts = _evidence['wrapper_per_100_g'];
+    if (amounts is! JsonMap ||
+        barcode == null ||
+        match != 'exact_sku' ||
+        _evidence['wrapper_barcode'] != barcode ||
+        _evidence['wrapper_url'] is! String) {
+      return const [];
+    }
+    const labels = {
+      'sugars': 'Total sugars',
+      'added_sugars': 'Added sugars',
+      'fat': 'Total fat',
+      'trans_fat': 'Trans fat',
+      'sodium': 'Sodium',
+    };
+    final rows = <JsonMap>[];
+    for (final entry in labels.entries) {
+      final value = amounts[entry.key];
+      final mg = entry.key == 'sodium';
+      if (value == null) continue;
+      if (value is! num ||
+          !value.isFinite ||
+          value < 0 ||
+          value > (mg ? 100000 : 100)) {
+        return const [];
+      }
+      rows.add({
+        'nutrient': entry.key,
+        'raw_label': entry.value,
+        'value': value,
+        'unit': mg ? 'mg' : 'g',
+        'qualifier': 'approximate',
+      });
+    }
+    return rows;
+  }
+
+  // A different package can be read alongside a partial listing. It never
+  // becomes a direct table or allergen declaration on the scanned product.
+  ({String id, String barcode, String quantity})? get referencePack {
+    if (match != 'exact_sku' ||
+        tables.isNotEmpty ||
+        section('ingredients') != null ||
+        metadata['pack_family'] is! String) {
+      return null;
+    }
+    if (_evidence
+        case {
+          'reference_entry_id': final String id,
+          'reference_barcode': final String code,
+          'reference_quantity': final String size,
+        }
+        when _hash.hasMatch(id) &&
+            id != entryId &&
+            _barcode.hasMatch(code) &&
+            code != barcode &&
+            size.isNotEmpty) {
+      return (id: id, barcode: code, quantity: size);
+    }
+    return null;
+  }
 }

@@ -110,13 +110,16 @@ class ComparisonTable {
     required this.preparation,
     required this.values,
     this.referenceOnly = false,
+    this.sourceLabel,
   });
   final String id;
   final JsonMap basis;
   final String? preparation;
   final Map<String, ComparisonValue> values;
   final bool referenceOnly;
-  String get label => basisDescription(basis, preparation);
+  final String? sourceLabel;
+  String get label =>
+      [?sourceLabel, basisDescription(basis, preparation)].join(' · ');
 
   bool compatibleWith(ComparisonTable other) =>
       !referenceOnly &&
@@ -204,7 +207,8 @@ List<ComparisonTable> listingTables(ResearchedProduct product) {
     for (final item in _list(product.metadata['conflicts']))
       if (_map(item)['field'] is String) _map(item)['field'] as String,
   };
-  return product.tables.indexed.map((entry) {
+  final wrapper = product.wrapperRows;
+  final tables = product.tables.indexed.map((entry) {
     final table = entry.$2;
     final values = <String, ComparisonValue>{};
     for (final row in (table['rows'] as List).cast<JsonMap>()) {
@@ -235,12 +239,34 @@ List<ComparisonTable> listingTables(ResearchedProduct product) {
     }
     return ComparisonTable(
       id: 'listing-${entry.$1}',
+      sourceLabel: wrapper.isEmpty ? null : 'Retailer',
       basis: _map(table['basis']),
       preparation: table['preparation'] as String?,
       values: values,
       referenceOnly: true,
     );
   }).toList();
+  if (wrapper.isNotEmpty) {
+    tables.insert(
+      0,
+      ComparisonTable(
+        id: 'wrapper',
+        sourceLabel: 'Wrapper',
+        basis: const {'kind': 'quantity', 'amount': 100, 'unit': 'g'},
+        preparation: 'unknown',
+        referenceOnly: true,
+        values: {
+          for (final row in wrapper)
+            row['nutrient'] as String: ComparisonValue(
+              (row['value'] as num).toDouble(),
+              row['unit'] as String,
+              prefix: '≈ ',
+            ),
+        },
+      ),
+    );
+  }
+  return tables;
 }
 
 class NutritionComparison {
@@ -329,6 +355,7 @@ class ComparePage extends StatefulWidget {
 
 class _ComparePageState extends State<ComparePage> {
   final _products = <ComparisonProduct?>[null, null];
+  final _options = <ComparisonProduct, ResearchedProduct>{};
   bool get _hasListing => _products.any((p) => p?.listing != null);
 
   @override
@@ -338,6 +365,7 @@ class _ComparePageState extends State<ComparePage> {
   }
 
   void _setProduct(int index, ComparisonProduct? product) {
+    _options.remove(_products[index]);
     _products[index] = product;
     _tableIds[index] = _tables(index).firstOrNull?.id;
     final report = product?.report;
@@ -346,20 +374,22 @@ class _ComparePageState extends State<ComparePage> {
         : sourcedComparisonOptions(report);
     _sourceIds[index] = _sourceOptions[index].firstOrNull?.id;
     if (product != null &&
-        report != null &&
-        report.isHistorical &&
+        (report?.isHistorical == true ||
+            product.listing?.referencePack != null) &&
         _tableIds[index] == null &&
         _sourceIds[index] == null) {
-      unawaited(_findMissingTable(product, report));
+      unawaited(_findMissingTable(product));
     }
   }
 
-  Future<void> _findMissingTable(
-    ComparisonProduct original,
-    ProductReport report,
-  ) async {
+  Future<void> _findMissingTable(ComparisonProduct original) async {
     final repository = widget.repository;
-    final listing = await repository.exactHistoricalListing(report);
+    final match = original.report == null
+        ? null
+        : await repository.historicalListing(original.report!);
+    final listing = original.listing == null
+        ? match?.product
+        : await repository.packReference(original.listing!);
     if (!mounted ||
         repository != widget.repository ||
         listing == null ||
@@ -369,10 +399,12 @@ class _ComparePageState extends State<ComparePage> {
     // A swap can move the original selection during the request. Clearing,
     // replacing it or switching accounts must invalidate the result.
     final index = _products.indexWhere((p) => identical(p, original));
-    if (index < 0 ||
-        _products[1 - index]?.listing?.entryId == listing.entryId) {
+    if (index < 0) return;
+    if (match?.automatic != true) {
+      setState(() => _options[original] = listing);
       return;
     }
+    if (_products[1 - index]?.listing?.entryId == listing.entryId) return;
     _setProduct(index, ComparisonProduct.listing(listing));
     await _compare();
   }
@@ -407,6 +439,7 @@ class _ComparePageState extends State<ComparePage> {
       _inputRevision++;
       _sessionId = newSubmissionId();
       _products.fillRange(0, 2, null);
+      _options.clear();
       _tableIds.fillRange(0, 2, null);
       _sourceIds.fillRange(0, 2, null);
       _sourceOptions[0] = [];
@@ -619,15 +652,17 @@ class _ComparePageState extends State<ComparePage> {
                 ? Column(
                     children: [cards[0], const SizedBox(height: 12), cards[1]],
                   )
-                : IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: cards[0]),
-                        const SizedBox(width: 12),
-                        Expanded(child: cards[1]),
-                      ],
-                    ),
+                // Measure the wrapped controls at their actual widths. A
+                // dropdown can be taller than its predicted intrinsic height.
+                : Table(
+                    defaultVerticalAlignment:
+                        TableCellVerticalAlignment.intrinsicHeight,
+                    columnWidths: const {1: FixedColumnWidth(12)},
+                    children: [
+                      TableRow(
+                        children: [cards[0], const SizedBox.shrink(), cards[1]],
+                      ),
+                    ],
                   );
           },
         ),
@@ -762,6 +797,8 @@ class _ComparePageState extends State<ComparePage> {
             '$side · ${product.name}',
             style: theme.textTheme.titleMedium?.copyWith(color: _accent(side)),
           ),
+          if (listing?.wrapperRows.isNotEmpty == true)
+            const Text('Retailer recipe. Check your wrapper for changes.'),
           for (final (label, text) in [
             (
               'Ingredients',
@@ -839,6 +876,10 @@ class _ComparePageState extends State<ComparePage> {
     final product = _products[index];
     final report = product?.report;
     final listing = product?.listing;
+    final alternative = _options[product];
+    // Collapse during the table's unbounded first pass, then absorb any
+    // spare height in the shorter card so both footers line up.
+    const gap = Flexible(child: Align(child: SizedBox.shrink()));
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final side = index == 0 ? 'A' : 'B';
@@ -962,6 +1003,7 @@ class _ComparePageState extends State<ComparePage> {
           compact ? 14 : 20,
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
@@ -1002,7 +1044,7 @@ class _ComparePageState extends State<ComparePage> {
                   ),
               ],
             ),
-            if (product == null && alignFooter) const Spacer(),
+            if (product == null && alignFooter) gap,
             InkWell(
               key: ValueKey('compare-report-$side'),
               borderRadius: BorderRadius.circular(12),
@@ -1027,12 +1069,16 @@ class _ComparePageState extends State<ComparePage> {
                       ),
               ),
             ),
-            if (alignFooter && product == null) const Spacer(),
+            if (alignFooter && product == null) gap,
             if (product != null) ...[
               const Divider(height: 22),
               Text(
                 listing != null
-                    ? 'Website listing'
+                    ? listing.referencePack != null
+                          ? 'Weight unconfirmed'
+                          : _tableIds[index] == 'wrapper'
+                          ? 'Partial wrapper'
+                          : 'Website listing'
                     : report!.isHistorical
                     ? 'Catalogue facts'
                     : 'Current label',
@@ -1042,7 +1088,30 @@ class _ComparePageState extends State<ComparePage> {
                 ),
               ),
               const SizedBox(height: 4),
-              if (useSource ? sources.length <= 1 : tables.length <= 1)
+              if (alternative != null) ...[
+                Text(
+                  listing == null
+                      ? 'Same barcode, different pack'
+                      : 'Different barcode',
+                  style: theme.textTheme.bodySmall,
+                ),
+                TextButton(
+                  onPressed:
+                      _products[1 - index]?.listing?.entryId ==
+                          alternative.entryId
+                      ? null
+                      : () {
+                          _setProduct(
+                            index,
+                            ComparisonProduct.listing(alternative),
+                          );
+                          _compare();
+                        },
+                  child: Text(
+                    'Use ${alternative.quantity} ${listing == null ? 'listing' : 'reference'}',
+                  ),
+                ),
+              ] else if (useSource ? sources.length <= 1 : tables.length <= 1)
                 Text(
                   (useSource
                           ? _source(index)?.basisLabel
@@ -1111,7 +1180,7 @@ class _ComparePageState extends State<ComparePage> {
                       setState(() => _tableIds[index] = value),
                 ),
               ],
-              if (alignFooter) const Spacer(),
+              if (alignFooter) gap,
               Theme(
                 data: theme.copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
@@ -1186,14 +1255,19 @@ class _ComparePageState extends State<ComparePage> {
     final right = _table(1);
     final compatible =
         left != null && right != null && left.compatibleWith(right);
-    final title = _hasListing
+    final hasWrapper = _tableIds.contains('wrapper');
+    final title = hasWrapper
+        ? 'Partial wrapper values'
+        : _hasListing
         ? 'Dated website information'
         : left == null || right == null
         ? 'More label information needed'
         : compatible
         ? 'Matching label amounts'
         : 'Different label amounts';
-    final body = _hasListing
+    final body = hasWrapper
+        ? 'Only the visible figures are shown. Choose Retailer for its separate recipe and ingredient list.'
+        : _hasListing
         ? 'Check the pack and table basis. Website values are shown as listed, without calculated differences.'
         : compatible
         ? left.label

@@ -523,6 +523,28 @@ class UnlabelRepository {
     );
   }
 
+  /// Only follow a reviewed pointer to a specific pack in this family.
+  Future<ResearchedProduct?> packReference(ResearchedProduct product) async {
+    final link = product.referencePack;
+    if (link == null) return null;
+    try {
+      final other = await loadResearchProduct(link.id);
+      if (other.entryId == link.id &&
+          other.barcode == link.barcode &&
+          other.quantity == link.quantity &&
+          other.brand == product.brand &&
+          other.metadata['pack_family'] == product.metadata['pack_family'] &&
+          other.match == 'exact_sku' &&
+          other.conflictFields.isEmpty &&
+          other.tables.isNotEmpty) {
+        return other;
+      }
+    } on AppFailure {
+      // A missing reference must not hide the scanned wrapper.
+    }
+    return null;
+  }
+
   Future<ResearchedProduct> loadResearchProduct(String entryId) async {
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(entryId)) {
       throw const AppFailure(

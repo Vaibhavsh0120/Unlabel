@@ -390,8 +390,9 @@ or wider keep the desktop shell. Enlarged text can switch back to one column.
 Measure remaining space inside panels before placing controls side by side.
 Keep the selected tab when rotating, including a comparison in progress.
 
-Follow the selected barcode in the visible, cropped camera preview. Show its
-digits and a Search button that fills for 2.5 seconds. Repeated live reads of
+Follow the selected barcode in the visible, cropped camera preview. Keep the
+preview clear of text and digits. Expose the digits in the accessible Search
+hint and fill the button for 2.5 seconds. Repeated live reads of
 the same code keep the selection active. A different code, lost selection,
 backgrounding or leaving the screen cancels the hold. Tapping Search confirms
 immediately. A still image needs a tap. Clear the capture when the report

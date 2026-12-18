@@ -28,6 +28,7 @@ class NutritionChart extends StatelessWidget {
     'salt': 'Salt',
     'fibre': 'Fibre',
     'added_sugars': 'Added sugars',
+    'trans_fat': 'Trans fat',
   };
 
   @override
