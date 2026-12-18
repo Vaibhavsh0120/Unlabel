@@ -49,6 +49,7 @@ class _AuthPageState extends State<AuthPage>
   bool _celebrating = false;
   int _reaction = 0;
   Size? _keyboardViewport;
+  bool _followingKeyboard = false;
   double _desktopLift = 0;
   double _offsetBeforeKeyboard = 0;
   int _keyboardTransition = 0;
@@ -264,6 +265,7 @@ class _AuthPageState extends State<AuthPage>
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     if (desktop) {
       _keyboardViewport = null;
+      _followingKeyboard = false;
       _keyboardTransition++;
       if (keyboard > 0) _revealDesktopField();
     }
@@ -339,15 +341,20 @@ class _AuthPageState extends State<AuthPage>
     );
   }
 
-  Widget _scene({required bool desktop, bool showCopy = true}) => AuthScene(
-    key: const ValueKey('auth-layered-scene'),
-    desktop: desktop,
-    create: _creating,
-    entrance: _entrance,
-    reaction: _reaction,
-    celebrating: _celebrating,
-    showCopy: showCopy,
-  );
+  Widget _scene({required bool desktop, bool showCopy = true}) {
+    final scene = AuthScene(
+      key: const ValueKey('auth-layered-scene'),
+      desktop: desktop,
+      create: _creating,
+      entrance: _entrance,
+      reaction: _reaction,
+      celebrating: _celebrating,
+      showCopy: showCopy,
+    );
+    return desktop
+        ? scene
+        : TickerMode(enabled: _keyboardViewport == null, child: scene);
+  }
 
   Widget _desktop(BoxConstraints bounds) {
     final p = AuthPalette(context);
@@ -436,7 +443,12 @@ class _AuthPageState extends State<AuthPage>
       _revealDesktopField();
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _scroll.hasClients) _revealSheetField();
+        if (mounted &&
+            !_followingKeyboard &&
+            _keyboardViewport != null &&
+            _scroll.hasClients) {
+          _revealSheetField();
+        }
       });
     }
   }
@@ -481,23 +493,28 @@ class _AuthPageState extends State<AuthPage>
     );
   }
 
-  void _followKeyboard(Size? viewport, double heroHeight) {
-    if (viewport == _keyboardViewport) return;
+  Future<void> _followKeyboard(Size? viewport, double heroHeight) async {
+    final previous = _keyboardViewport;
+    if (viewport == previous) return;
     final shown = viewport != null;
-    if (shown && _keyboardViewport == null && _scroll.hasClients) {
+    if (shown && previous == null && _scroll.hasClients) {
       _offsetBeforeKeyboard = _scroll.offset;
     }
     _keyboardViewport = viewport;
+    // Safari reports several heights during a single keyboard transition.
+    // Keep one lift running and let it reveal the field at the final height.
+    final resizing = shown && previous?.width == viewport.width;
+    if (resizing && _followingKeyboard) return;
+    _followingKeyboard = shown;
     final transition = ++_keyboardTransition;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted ||
-          !_scroll.hasClients ||
-          transition != _keyboardTransition) {
-        return;
-      }
-      final target =
-          (shown ? math.max(heroHeight, _scroll.offset) : _offsetBeforeKeyboard)
-              .clamp(0.0, _scroll.position.maxScrollExtent);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_scroll.hasClients || transition != _keyboardTransition) {
+      return;
+    }
+    final target =
+        (shown ? math.max(heroHeight, _scroll.offset) : _offsetBeforeKeyboard)
+            .clamp(0.0, _scroll.position.maxScrollExtent);
+    if (!resizing && (_scroll.offset - target).abs() > .5) {
       if (_reduceMotion) {
         _scroll.jumpTo(target);
       } else {
@@ -507,9 +524,16 @@ class _AuthPageState extends State<AuthPage>
           curve: Curves.easeOutCubic,
         );
       }
-      if (!mounted || !shown || transition != _keyboardTransition) return;
-      _revealSheetField();
-    });
+    }
+    if (!mounted || !shown || transition != _keyboardTransition) return;
+    Size? lastSize;
+    do {
+      lastSize = _keyboardViewport;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || transition != _keyboardTransition) return;
+    } while (lastSize != _keyboardViewport);
+    _followingKeyboard = false;
+    _revealSheetField();
   }
 
   Widget _phone(BoxConstraints bounds, double keyboard) {
@@ -524,7 +548,9 @@ class _AuthPageState extends State<AuthPage>
     final heroHeight = compact || !_accountForm
         ? math.min(76.0, fullHeight * .18)
         : (_creating ? 317 : 351) * s;
-    _followKeyboard(keyboard > 0 ? bounds.biggest : null, heroHeight);
+    unawaited(
+      _followKeyboard(keyboard > 0 ? bounds.biggest : null, heroHeight),
+    );
     return Center(
       child: SizedBox(
         width: w,

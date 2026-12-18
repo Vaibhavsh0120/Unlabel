@@ -3,14 +3,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/layout/window_layout.dart';
+import '../features/account/presentation/auth_artwork.dart';
 import '../features/scanner/domain/insight_catalogue.dart';
+
+enum ArtworkTarget { pending, welcome, signIn, home, missing }
 
 /// Warm public illustrations without delaying the page or fetching product photos.
 /// Use the same AssetImage keys as Image.asset so its first frame can use the cache.
 class ArtworkWarmup extends StatefulWidget {
-  const ArtworkWarmup({required this.child, required this.welcome, super.key});
+  const ArtworkWarmup({required this.child, required this.target, super.key});
   final Widget child;
-  final bool welcome;
+  final ArtworkTarget target;
 
   @override
   State<ArtworkWarmup> createState() => _ArtworkWarmupState();
@@ -37,8 +40,14 @@ class _ArtworkWarmupState extends State<ArtworkWarmup> {
     final desktop = WindowLayout.desktop(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final assets = [
-      if (widget.welcome) 'assets/artwork/welcome-scan-package.webp',
-      if (!widget.welcome) ...[
+      if (widget.target == ArtworkTarget.missing)
+        'assets/artwork/not-found-art.webp',
+      if (widget.target == ArtworkTarget.welcome)
+        'assets/artwork/welcome-scan-package.webp',
+      if (widget.target == ArtworkTarget.signIn ||
+          widget.target == ArtworkTarget.welcome)
+        ...AuthArtwork.layers(dark),
+      if (widget.target == ArtworkTarget.home) ...[
         desktop
             ? 'assets/artwork/desktop-scan-hero.webp'
             : dark
@@ -51,8 +60,12 @@ class _ArtworkWarmupState extends State<ArtworkWarmup> {
         'assets/artwork/profile-avatar.webp',
       ],
     ];
+    // A quick exit from Welcome should not queue extra downloads on Home.
+    _queue.removeWhere((asset) => !assets.contains(asset));
     for (final asset in assets) {
-      if (_attempted.add(asset)) _queue.add(asset);
+      if (!_attempted.contains(asset) && !_queue.contains(asset)) {
+        _queue.add(asset);
+      }
     }
     if (!_warming) unawaited(_warm());
   }
@@ -61,6 +74,7 @@ class _ArtworkWarmupState extends State<ArtworkWarmup> {
     _warming = true;
     while (mounted && _queue.isNotEmpty) {
       final asset = _queue.removeAt(0);
+      _attempted.add(asset);
       // Sequential decoding bounds memory/work on phones. Failure is decorative;
       // the screen remains usable and normal Image.asset loading can retry.
       await precacheImage(

@@ -295,10 +295,9 @@ are neutral charcoal. Profile email owns a selectable full-width row; sync sits
 in Settings, and two compact real library statistics replace the unrecorded
 comparison total. Larger text stacks cards and provider actions. Navigation
 moves 12px into the upper home-indicator inset, retaining control clearance.
-Auth keeps the original character, sprout and gardens as pixel-identical lossless
-WebP. The full PNG masters are in frontend/design_sources/artwork/auth; the
-retired scanner PNG is no longer bundled. Runtime/retained asset hashes and
-wordmark font derivation are in frontend/design_sources/runtime-assets.json.
+The original PNG masters remain in frontend/design_sources/artwork/auth.
+The runtime assets use the sizing described below. Runtime and source hashes
+and the wordmark font derivation are in frontend/design_sources/runtime-assets.json.
 
 # 21 November 2026 shell repair
 
@@ -424,3 +423,20 @@ This is a concentration comparison only. No portion override, dietary
 target, overall rating or Indian compliance verdict is applied. For sodium,
 [the salt equivalent](https://www.leedsth.nhs.uk/patients/resources/salt-high-blood-pressure-stroke-and-heart-conditions/)
 is sodium in grams multiplied by 2.5. Retain the original sodium value.
+
+## Fast sign-in on web and mobile
+
+Preserve the transparent bounds of each layer so the eyes, sprout and body
+align. The runtime character is 896 px wide, the sprout 320 px and each
+garden 1,248 px. The two themes share the first two assets. Keep one scene
+below 220 KiB. Use `python scripts/release/optimize_ui_assets.py --check`
+to verify hashes and sizes. Regeneration uses cwebp 1.6.0 with quality 90
+and lossless alpha alongside the existing font tooling.
+
+Give the current page's illustration priority. On Welcome, warm the character
+after the packet. Guest Profile starts after its first frame. Direct sign-in
+starts with the character. Skip pending downloads when the route changes.
+Never wait for decorative art before showing form controls. On phones, lift
+the form once per keyboard opening and pause the covered scene. Check the
+focused field after height changes settle, then restore the old scroll offset
+when the keyboard closes. Preserve reduced motion.

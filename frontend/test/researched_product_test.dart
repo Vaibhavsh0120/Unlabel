@@ -785,6 +785,12 @@ void main() {
     addTearDown(repository.close);
     for (final text in [
       'Maggie masala',
+      'Maggie 10rs',
+      'Rs. 10 Maggie',
+      'Bourbon 20 rupees',
+      'RS5 biscuits',
+      'Too Yumm 31g',
+      'RS Brothers',
       'Busicuts',
       'cold drink',
       'Masala chai',
@@ -798,6 +804,12 @@ void main() {
     }
     expect(queries, [
       'maggi masala',
+      'maggi 10',
+      '10 maggi',
+      'Bourbon 20',
+      '5 biscuits',
+      'Too Yumm 31g',
+      'RS Brothers',
       'biscuit',
       'cola',
       'Masala chai',

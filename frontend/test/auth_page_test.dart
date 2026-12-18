@@ -441,6 +441,48 @@ void main() {
     },
   );
 
+  testWidgets(
+    'stepped keyboard insets lift the sheet once and pause only the art',
+    (tester) async {
+      final controller = _Controller();
+      addTearDown(controller.dispose);
+      addTearDown(tester.view.resetViewInsets);
+      await _open(tester, controller, create: true, reducedMotion: false);
+      final card = find.byKey(const ValueKey('auth-form-card'));
+      final scene = find.byType(AuthScene);
+      bool ticks(Finder finder) =>
+          TickerMode.valuesOf(tester.element(finder)).enabled;
+      final original = tester.getTopLeft(card).dy;
+      expect(ticks(scene), isTrue);
+      _input(tester, 'auth-email').focusNode!.requestFocus();
+      await tester.pump();
+      for (var step = 1; step <= 16; step++) {
+        tester.view.viewInsets = FakeViewPadding(bottom: step * 20.0);
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      // The 240 ms lift finishes during the inset changes, before final reveal.
+      expect(tester.getTopLeft(card).dy, closeTo(0, 1));
+      expect(ticks(scene), isFalse);
+      expect(ticks(card), isTrue);
+      _input(tester, 'auth-confirm-password').focusNode!.requestFocus();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 370);
+      await tester.pumpAndSettle();
+      final field = tester.getRect(
+        find.byKey(const ValueKey('auth-confirm-password')),
+      );
+      expect(field.top, greaterThanOrEqualTo(0));
+      expect(field.bottom, lessThanOrEqualTo(844 - 370));
+      tester.view.resetViewInsets();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(tester.getTopLeft(card).dy, closeTo(original, .01));
+      expect(ticks(scene), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('iPad rotation keeps form input and the whole-card drag handle', (
     tester,
   ) async {

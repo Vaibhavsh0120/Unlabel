@@ -472,6 +472,14 @@ class UnlabelRepository {
     // requires the spelling on the pack and does not expand common variants.
     final text = query
         .trim()
+        // Keep the number in place. The index tokenizes ₹10 as 10.
+        .replaceAllMapped(
+          RegExp(
+            r'\b(?:rs\.?|rupees?)\s*(\d+)\b|\b(\d+)\s*(?:rs\b\.?|rupees?\b)',
+            caseSensitive: false,
+          ),
+          (match) => match[1] ?? match[2]!,
+        )
         .replaceAll(
           RegExp(r'\b(?:protine|protien|proteins)\b', caseSensitive: false),
           'protein',

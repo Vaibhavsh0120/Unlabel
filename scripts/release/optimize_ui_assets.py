@@ -1,12 +1,17 @@
-"""Derive lossless auth WebP and a wordmark-only font; retain original sources."""
+"""Package sign-in assets with cwebp 1.6.0 and a wordmark-only font."""
 
 import argparse
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "frontend/design_sources/runtime-assets.json"
+# One cache key per layer on every platform. The sprout occupies just 35%
+# of the mascot's width. Never crop the transparent bounds used by the rig.
+WEBP_WIDTHS = {"mascot": 896, "sprout": 320, "garden": 1248, "garden-dark": 1248}
+SCENE_BUDGET = 220 * 1024
 
 
 def digest(path):
@@ -16,14 +21,23 @@ def digest(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--cwebp", default="cwebp", help="Path to the WebP encoder")
     args = parser.parse_args()
     if args.check:
         manifest = json.loads(MANIFEST.read_text())
+        sizes = {}
         for item in manifest["assets"]:
             for prefix in ("source", "runtime"):
                 path = ROOT / item[prefix]
                 if digest(path) != item[prefix + "_sha256"]:
                     raise SystemExit(f"Asset hash differs: {item[prefix]}")
+            runtime = ROOT / item["runtime"]
+            sizes[runtime.stem] = runtime.stat().st_size
+        for garden in ("garden", "garden-dark"):
+            size = sizes["mascot"] + sizes["sprout"] + sizes[garden]
+            if size > SCENE_BUDGET:
+                raise SystemExit(f"{garden} sign-in scene exceeds {SCENE_BUDGET} bytes")
+            print(f"{garden} sign-in scene: {size} bytes")
         print("Verified retained UI sources and runtime asset hashes.")
         return
     from fontTools import subset
@@ -32,19 +46,21 @@ def main():
     from PIL import Image
 
     items = []
+    if subprocess.check_output([args.cwebp, "-version"], text=True).splitlines()[0] != "1.6.0":
+        raise SystemExit("Use cwebp 1.6.0 to reproduce the release assets")
     for name in ("garden", "garden-dark", "mascot", "sprout"):
         source = ROOT / f"frontend/design_sources/artwork/auth/{name}.png"
-        old = ROOT / f"frontend/assets/artwork/auth/{name}.png"
-        source.parent.mkdir(parents=True, exist_ok=True)
-        if not source.exists():
-            old.rename(source)
         target = ROOT / f"frontend/assets/artwork/auth/{name}.webp"
-        with Image.open(source) as original:
-            original.save(target, "WEBP", lossless=True, exact=True, method=6)
-            with Image.open(target) as result:
-                if original.convert("RGBA").tobytes() != result.convert("RGBA").tobytes():
-                    raise SystemExit("Lossless image validation failed")
-        items.append((source, target, "Lossless WebP; identical RGBA pixels and dimensions"))
+        width = WEBP_WIDTHS[name]
+        subprocess.run([
+            args.cwebp, "-quiet", "-m", "6", "-q", "90", "-sharp_yuv",
+            "-alpha_q", "100", "-resize", str(width), "0", source, "-o", target,
+        ], check=True)
+        with Image.open(source) as original, Image.open(target) as result:
+            if (result.width != width or result.mode != "RGBA" or
+                    result.height * original.width != width * original.height):
+                raise SystemExit(f"Sign-in layer geometry or transparency changed: {name}")
+        items.append((source, target, f"cwebp 1.6.0, width {width}, q90, sharp YUV, alpha q100"))
 
     source = ROOT / "frontend/assets/brand/fonts/CormorantGaramond-Variable.ttf"
     target = ROOT / "frontend/assets/brand/fonts/UnlabelStartup-Wordmark.ttf"

@@ -1,5 +1,18 @@
 # Releases
 
+## 1.4.1 faster sign-in
+
+Flutter 1.4.1+27 reduces a light sign-in scene from 1,846,838 to 146,126
+bytes. The first screen now determines which artwork loads. The browser
+may reuse bundled artwork and brand fonts for one day. This cache rule
+excludes account data, reports and product photos. Phone forms handle the
+intermediate heights of an opening keyboard in one movement.
+
+Name search in Search and Compare accepts `Maggie 10rs` and `Rs. 10 Maggi`
+for the ₹10 listings. Numeric matches can also describe a quantity. Check
+the displayed weight and offer before selecting. This client update uses
+the existing 1.4.0 API.
+
 ## 1.4.0 product reports and Indian snack labels
 
 Flutter 1.4.0+26 uses a single scrolling report with independently filled

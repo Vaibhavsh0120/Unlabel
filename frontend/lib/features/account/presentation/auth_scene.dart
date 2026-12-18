@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'auth_artwork.dart';
 import 'auth_widgets.dart';
 
 /// Only illustration layers animate. This widget never owns credentials or
@@ -55,17 +56,20 @@ class _AuthSceneState extends State<AuthScene>
       _preparingMascot = true;
       var failed = false;
       precacheImage(
-        const AssetImage('assets/artwork/auth/mascot.webp'),
+        const AssetImage(AuthArtwork.mascot),
         context,
         onError: (_, _) => failed = true,
       ).then((_) {
-        if (mounted && !failed) setState(() => _mascotReady = true);
+        if (mounted && !failed) {
+          setState(() => _mascotReady = true);
+          _syncMotion();
+        }
       });
     }
   }
 
   void _syncMotion() {
-    if (_motion) {
+    if (_motion && _mascotReady) {
       if (!_idle.isAnimating) _idle.repeat();
     } else {
       _idle.stop();
@@ -115,17 +119,17 @@ class _AuthSceneState extends State<AuthScene>
             ? math.min(w * .43, h)
             : w * .55;
         final body = Image.asset(
-          'assets/artwork/auth/mascot.webp',
+          AuthArtwork.mascot,
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
         );
         final sprout = Image.asset(
-          'assets/artwork/auth/sprout.webp',
+          AuthArtwork.sprout,
           filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
         );
         final garden = Image.asset(
-          'assets/artwork/auth/garden${p.dark ? '-dark' : ''}.webp',
+          AuthArtwork.garden(p.dark),
           fit: BoxFit.fill,
           filterQuality: FilterQuality.medium,
         );
@@ -168,7 +172,6 @@ class _AuthSceneState extends State<AuthScene>
               child: ExcludeSemantics(
                 child: AuthEntrance(
                   animation: widget.entrance,
-                  order: 3,
                   child: RepaintBoundary(
                     child: AnimatedBuilder(
                       animation: Listenable.merge([_idle, _reaction]),
@@ -187,17 +190,18 @@ class _AuthSceneState extends State<AuthScene>
                             child: Stack(
                               clipBehavior: Clip.none,
                               children: [
-                                Positioned(
-                                  left: mascotSize * .36,
-                                  top: 0,
-                                  width: mascotSize * .35,
-                                  height: mascotSize * .35,
-                                  child: Transform.rotate(
-                                    alignment: Alignment.bottomCenter,
-                                    angle: math.sin(phase + .6) * .045,
-                                    child: sprout,
+                                if (_mascotReady)
+                                  Positioned(
+                                    left: mascotSize * .36,
+                                    top: 0,
+                                    width: mascotSize * .35,
+                                    height: mascotSize * .35,
+                                    child: Transform.rotate(
+                                      alignment: Alignment.bottomCenter,
+                                      angle: math.sin(phase + .6) * .045,
+                                      child: sprout,
+                                    ),
                                   ),
-                                ),
                                 Positioned(
                                   left: 0,
                                   top: mascotSize * .12,
@@ -520,7 +524,7 @@ class _SceneCard extends StatelessWidget {
     final graphic = SizedBox.square(
       dimension: 43 * scale,
       child: kind == 0
-          ? Image.asset('assets/artwork/auth/sprout.webp')
+          ? Image.asset(AuthArtwork.sprout)
           : CustomPaint(painter: kind == 1 ? const _Bars() : const _Heart()),
     );
     return Container(

@@ -387,7 +387,7 @@ class _UnlabelAppState extends State<UnlabelApp> {
       child: ProfileMediaScope(
         controller: _profileMedia,
         child: ArtworkWarmup(
-          welcome: _welcome,
+          target: _artworkTarget,
           child: _RootPageScope(buildPage: _rootPage, child: child!),
         ),
       ),
@@ -395,6 +395,15 @@ class _UnlabelAppState extends State<UnlabelApp> {
     onGenerateInitialRoutes: (name) => [_pageRoute(RouteSettings(name: name))],
     onGenerateRoute: _pageRoute,
   );
+
+  ArtworkTarget get _artworkTarget {
+    if (_showSignInReturn) return ArtworkTarget.signIn;
+    if (isMissingWebPage && !_missingPageRecovered) {
+      return ArtworkTarget.missing;
+    }
+    if (_loading) return ArtworkTarget.pending;
+    return _welcome ? ArtworkTarget.welcome : ArtworkTarget.home;
+  }
 
   Route<void> _pageRoute(RouteSettings settings) {
     // Recovery belongs to the route, not to the account-keyed client state.

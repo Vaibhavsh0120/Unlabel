@@ -16,6 +16,18 @@
   ],
   "headers": [
     {
+      "source": "/assets/assets/artwork/:path*",
+      "headers": [
+        {"key": "Cache-Control", "value": "public, max-age=86400"}
+      ]
+    },
+    {
+      "source": "/assets/assets/brand/fonts/:path*",
+      "headers": [
+        {"key": "Cache-Control", "value": "public, max-age=86400"}
+      ]
+    },
+    {
       "source": "/auth-callback(.*)",
       "headers": [
         {"key": "Cache-Control", "value": "no-store"},

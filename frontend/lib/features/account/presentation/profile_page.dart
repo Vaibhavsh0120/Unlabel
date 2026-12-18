@@ -13,6 +13,7 @@ import '../../../core/interaction/ui_feedback.dart';
 import '../../../core/widgets/glass_panel.dart';
 import '../../scanner/presentation/ui_components.dart';
 import '../data/device_profile_preferences.dart';
+import 'auth_artwork.dart';
 import 'auth_page.dart';
 import 'profile_avatar.dart';
 import 'sign_in_methods_view.dart';
@@ -103,6 +104,11 @@ class _ProfilePageState extends State<ProfilePage> {
     controller.addListener(_accountChanged);
     unawaited(_loadPreferences());
     unawaited(_refreshStats());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && controller.identity == null) {
+        unawaited(AuthArtwork.warmGuestProfile(context));
+      }
+    });
   }
 
   @override

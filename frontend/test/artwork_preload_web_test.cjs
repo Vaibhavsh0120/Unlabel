@@ -6,10 +6,10 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../web/artwork-preload.js'), 'utf8');
 
-function preload({ desktop = false, dark = false, welcome = '1', appearance = 'light', missing = false, blocked = false } = {}) {
+function preload({ desktop = false, dark = false, welcome = '1', appearance = 'light', missing = false, blocked = false, url } = {}) {
   const links = [];
   vm.runInNewContext(source, {
-    window: { matchMedia: query => ({ matches: query.includes('1200') ? desktop : dark }) },
+    window: { location: url && new URL(url), matchMedia: query => ({ matches: query.includes('1200') ? desktop : dark }) },
     localStorage: { getItem: key => {
       if (blocked) throw Error('Storage blocked');
       return JSON.stringify(key.endsWith('welcomeDone') ? welcome : appearance);
@@ -48,4 +48,16 @@ test('phone preloads only the selected appearance and welcome stays optional-sto
 test('missing page prioritizes its own illustration without downloading Home artwork', () => {
   assert.deepEqual(preload({ missing: true, desktop: true }).map(link => link.href.split('/').at(-1)),
     ['not-found-art.webp']);
+});
+
+test('direct sign-in fetches only the matching scene, character first', () => {
+  const url = 'https://example.com/#/account-signin';
+  const layers = options => preload(options).map(link => link.href.split('/').at(-1));
+  assert.deepEqual(layers({ url, blocked: true }), ['mascot.webp', 'sprout.webp', 'garden.webp']);
+  assert.deepEqual(layers({ url, appearance: 'system', dark: true, desktop: true }),
+    ['mascot.webp', 'sprout.webp', 'garden-dark.webp']);
+  assert.deepEqual(layers({ url, missing: true }), ['not-found-art.webp']);
+  for (const path of ['?next=home#/account-signin', '#/account-signin/', '#/account-%73ignin', 'other#/account-signin']) {
+    assert.deepEqual(layers({ url: 'https://example.com/' + path }), ['scan-hero-light.webp']);
+  }
 });

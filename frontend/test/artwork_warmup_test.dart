@@ -73,7 +73,7 @@ void main() {
         bundle: bundle,
         child: MaterialApp(
           home: ArtworkWarmup(
-            welcome: true,
+            target: ArtworkTarget.welcome,
             child: Scaffold(
               body: FilledButton(
                 onPressed: () => taps++,
@@ -117,7 +117,7 @@ void main() {
           child: MaterialApp(
             home: StatefulBuilder(
               builder: (context, setState) => ArtworkWarmup(
-                welcome: true,
+                target: ArtworkTarget.welcome,
                 child: Scaffold(
                   body: Column(
                     children: [
@@ -162,6 +162,72 @@ void main() {
     },
   );
 
+  for (final target in [ArtworkTarget.signIn, ArtworkTarget.welcome]) {
+    testWidgets(
+      '$target warms the character ahead of the garden without home downloads',
+      (tester) async {
+        final bundle = _HeldArtworkBundle(imageBytes, manifest, allowAll: true);
+        await tester.pumpWidget(
+          DefaultAssetBundle(
+            bundle: bundle,
+            child: MaterialApp(
+              theme: ThemeData.dark(),
+              home: ArtworkWarmup(target: target, child: const SizedBox()),
+            ),
+          ),
+        );
+        for (
+          var frame = 0;
+          frame < 100 &&
+              !bundle.requested.contains(
+                'assets/artwork/auth/garden-dark.webp',
+              );
+          frame++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 1)),
+          );
+          await tester.pump();
+        }
+        expect(bundle.requested, [
+          if (target == ArtworkTarget.welcome)
+            'assets/artwork/welcome-scan-package.webp',
+          'assets/artwork/auth/mascot.webp',
+          'assets/artwork/auth/sprout.webp',
+          'assets/artwork/auth/garden-dark.webp',
+        ]);
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('leaving welcome cancels queued auth artwork', (tester) async {
+    final bundle = _HeldArtworkBundle(imageBytes, manifest);
+    Widget page(ArtworkTarget target) => DefaultAssetBundle(
+      bundle: bundle,
+      child: MaterialApp(
+        home: ArtworkWarmup(target: target, child: const SizedBox()),
+      ),
+    );
+    await tester.pumpWidget(page(ArtworkTarget.pending));
+    expect(bundle.requested, isEmpty);
+    await tester.pumpWidget(page(ArtworkTarget.welcome));
+    await tester.pumpWidget(page(ArtworkTarget.home));
+    bundle.release();
+    for (var frame = 0; frame < 80 && bundle.requested.length < 2; frame++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1)),
+      );
+      await tester.pump();
+    }
+    expect(bundle.requested.take(2), [
+      'assets/artwork/welcome-scan-package.webp',
+      'assets/artwork/scan-hero-light.webp',
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'completed desktop warmup loads bundled illustrations without remote requests',
     (tester) async {
@@ -179,7 +245,7 @@ void main() {
           bundle: bundle,
           child: const MaterialApp(
             home: ArtworkWarmup(
-              welcome: false,
+              target: ArtworkTarget.home,
               child: Scaffold(body: Text('Ready')),
             ),
           ),

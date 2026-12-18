@@ -50,14 +50,15 @@
 
   <title>Unlabel | Read food labels</title>
   <link id="unlabel-manifest" rel="manifest" href="manifest.json">
-  <script src="artwork-preload.js"></script>
+  <script src="artwork-preload.js" defer></script>
 </head>
 <body>
-  <script src="appearance.js"></script>
-  <script src="notifications.js"></script>
-  <script src="local_ocr.js"></script>
-  <script src="barcode_runtime.js"></script>
-  <script src="account-oauth.js"></script>
+  <!-- Download in parallel and register the browser bridges before Flutter. -->
+  <script src="appearance.js" defer></script>
+  <script src="notifications.js" defer></script>
+  <script src="local_ocr.js" defer></script>
+  <script src="barcode_runtime.js" defer></script>
+  <script src="account-oauth.js" defer></script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
@@ -66,6 +67,6 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <script src="flutter_bootstrap.js" defer></script>
 </body>
 </html>
