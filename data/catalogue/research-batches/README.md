@@ -120,3 +120,24 @@ remain in the 1,185-entry snapshot.
   Delhi-wide ranking. The register cites separate product evidence for each pack.
 - ACT II 60 g has conflicting code evidence. Use name search. The Maaza
   1.75 L label describes an older formulation. Check the current bottle.
+
+## Small packs across India
+
+The [small-pack register](india-small-packs.csv) adds 86 distinct EAN-13
+codes with ingredients and image references. The 90 tables contain 896
+nutrient values. Of the 65 packs measured by weight, 48 weigh 50 g or
+less. The other 21 products use volume, from 60 ml to 200 ml. The new
+snapshot preserves every entry from the preceding 1,185 records.
+
+Try searching for Parle-G 45 g, Kurkure Puffcorn 16 g, Appy 125 ml,
+Amul Rose Lassi 200 ml or Arun Cotton Candy 80 ml. Each barcode reference
+links to a product listing or a photographed label. Source evidence is
+dated. Check the printed weight when several packages use the same code.
+
+- The 12.1 g KitKat and 17.4 g Munch listings have weight notes because
+  other records for their codes describe different pack sizes.
+- The photographed Cavins Chilled Latte carton is 180 ml. The retailer's
+  heading says 200 ml. This observation follows the carton.
+- Retain each reported table basis. For example, Saffola Classic Masala
+  Oats gives amounts per 38 g serving. Peppy Tomato gives amounts per
+  100 g even though the pouch is also 38 g.

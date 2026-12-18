@@ -13,6 +13,11 @@ for the ₹10 listings. Numeric matches can also describe a quantity. Check
 the displayed weight and offer before selecting. This client update uses
 the existing 1.4.0 API.
 
+The [small-pack update](../data/catalogue/research-batches/india-small-packs.csv)
+adds 86 distinct product barcodes to the research catalogue. Each has
+ingredients, nutrition and an image reference. The 1,185 existing reports
+remain available, bringing the total to 1,271.
+
 ## 1.4.0 product reports and Indian snack labels
 
 Flutter 1.4.0+26 uses a single scrolling report with independently filled
