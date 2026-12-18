@@ -99,3 +99,24 @@ The register links to the source pages, relevant panels and dated reports.
 - Statements on pack fronts are searchable observations. They have no
   independent assessment status. The Open Food Facts image attribution and
   [source licensing](../README.md) remain attached.
+
+## Small Maggi packs and everyday groceries
+
+The [noodles and everyday foods register](india-noodles-groceries.csv)
+adds 35 packs, each with ingredients, an image reference and at least one
+nutrition table. The 40 tables contain 387 values. There are 28 matched
+barcodes and seven name-only listings. All 1,150 preceding observations
+remain in the 1,185-entry snapshot.
+
+- Search for `Maggi 10` to see the 48 g and 52 g wrappers. Only four values
+  were readable on the 52 g example. The 70 g pack's [₹12 price](https://www.financialexpress.com/business/industry-maggi-tea-coffee-to-get-costlier-now-as-nestle-and-hul-announce-price-hike-2460422/lite/)
+  predates the 2022 increase. Pack prices do not describe current store offers.
+- Selection used [BigBasket rice listings](https://www.bigbasket.com/pc/foodgrains-oil-masala/rice-rice-products/),
+  [Arokya milk](https://www.bigbasket.com/pd/40148685/arokya-standardised-milk-500-ml/),
+  [Blinkit beverage orders](https://www.moneycontrol.com/news/business/startup/chips-colas-condoms-rule-shopping-carts-on-blinkit-zepto-instamart-in-2024-12898639.html),
+  [popcorn sales](https://bwretailworld.com/news/consumer-news/popcorn-becomes-two-brand-category-on-blinkit-data-shows)
+  and [juice searches](https://www.linkedin.com/posts/devipbiswal_1ds-juices-report-may26-activity-7457260488759062528-QYzF).
+  These cover different dates and categories. None establishes a current
+  Delhi-wide ranking. The register cites separate product evidence for each pack.
+- ACT II 60 g has conflicting code evidence. Use name search. The Maaza
+  1.75 L label describes an older formulation. Check the current bottle.

@@ -16,6 +16,11 @@ two additional reviewed retailer image origins. Where a barcode spans multiple
 pack sizes the app offers separate labels for explicit selection. The saved
 report is unchanged.
 
+The subsequent [everyday foods update](../data/catalogue/research-batches/india-noodles-groceries.csv)
+adds 35 packs, including the ₹10 Maggi 48 g and 52 g wrappers. The research
+catalogue now has 1,185 observations. The two new small packets retain
+their own label values and codes.
+
 ## 1.3.1 catalogue search ordering
 
 Backend 1.3.1 gives product names priority over words found only in an
