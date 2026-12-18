@@ -17,6 +17,9 @@ The [small-pack update](../data/catalogue/research-batches/india-small-packs.csv
 adds 86 distinct product barcodes to the research catalogue. Each has
 ingredients, nutrition and an image reference. The 1,185 existing reports
 remain available, bringing the total to 1,271.
+Four of the new packs also show an explicit warning when historical energy
+figures differ substantially or repeat across serving sizes. A direct action
+opens the dated label. Existing reports and original amounts are preserved.
 
 ## 1.4.0 product reports and Indian snack labels
 

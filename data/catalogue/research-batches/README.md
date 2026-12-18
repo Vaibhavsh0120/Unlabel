@@ -141,3 +141,9 @@ dated. Check the printed weight when several packages use the same code.
 - Retain each reported table basis. For example, Saffola Classic Masala
   Oats gives amounts per 38 g serving. Peppy Tomato gives amounts per
   100 g even though the pouch is also 38 g.
+
+A follow-up review added prominent notices for Kurkure Puffcorn 16 g,
+Knorr Thick Tomato Soup 51 g, The Whole Truth Coffee Cocoa 27 g and
+Haldiram's Bhujia Sev 35 g. The older data differs substantially or
+repeats energy across incompatible serving sizes. Open the separate
+pack label to inspect its table. The notices preserve all source values.
