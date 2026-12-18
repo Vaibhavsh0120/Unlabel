@@ -645,7 +645,7 @@ class _ComparePageState extends State<ComparePage> {
                 !stack &&
                 (!WindowLayout.desktop(context) || constraints.maxWidth < 880);
             final inset = EdgeInsets.symmetric(
-              horizontal: compact ? 14 : 22,
+              horizontal: compact ? (constraints.maxWidth < 320 ? 10 : 14) : 22,
               vertical: compact ? 12 : 18,
             );
             final cardWidth = stack
@@ -973,6 +973,7 @@ class _ComparePageState extends State<ComparePage> {
         ? () => widget.onOpenListing!(listing)
         : null;
     final imageUrl = _photoUrl(product);
+    final narrow = compact && contentWidth < 128;
     final reservePhoto =
         imageUrl != null ||
         (!stacked && _photoUrl(_products[1 - index]) != null);
@@ -1220,11 +1221,15 @@ class _ComparePageState extends State<ComparePage> {
               DropdownButtonFormField<String>(
                 key: ValueKey('$index:${product.id}:${_tableIds[index]}'),
                 initialValue: _tableIds[index],
+                iconSize: narrow ? 18 : 24,
                 isExpanded: true,
                 decoration: InputDecoration(
                   labelText: 'Table for $side',
                   contentPadding: compact
-                      ? const EdgeInsets.symmetric(horizontal: 10, vertical: 14)
+                      ? EdgeInsets.symmetric(
+                          horizontal: narrow ? 6 : 10,
+                          vertical: 14,
+                        )
                       : null,
                 ),
                 itemHeight: null,
@@ -1239,8 +1244,10 @@ class _ComparePageState extends State<ComparePage> {
                             child: Text(
                               table.shortLabel,
                               semanticsLabel: table.label,
-                              style: theme.textTheme.bodyMedium,
-                              maxLines: 1,
+                              style: narrow
+                                  ? theme.textTheme.bodySmall
+                                  : theme.textTheme.bodyMedium,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),

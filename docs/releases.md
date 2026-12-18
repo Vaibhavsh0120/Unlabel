@@ -1,5 +1,10 @@
 # Releases
 
+## 1.4.5 narrow Compare cards
+
+Flutter 1.4.5+31 makes room for the selected quantity and unit on 320 px
+phones. Compact table labels can wrap to a second line.
+
 ## 1.4.4 scan directly into Compare
 
 Flutter 1.4.4+30 adds a dedicated barcode camera button next to the name
