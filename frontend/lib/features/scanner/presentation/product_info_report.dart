@@ -29,6 +29,7 @@ class _ReportContentState extends State<_ReportContent> {
   bool _checkingSaved = true;
   String? _savedError;
   ResearchedProduct? _otherSource;
+  ResearchedProduct? _reviewPack;
 
   @override
   void initState() {
@@ -40,10 +41,15 @@ class _ReportContentState extends State<_ReportContent> {
   // Historical reports can lack both declarations and usable amounts. Keep the
   // exact barcode listing separate from the saved report, including its date.
   Future<void> _findListing() async {
-    final product = await widget.repository?.exactHistoricalListing(
-      widget.report,
-    );
-    if (mounted && product != null) setState(() => _otherSource = product);
+    final match = await widget.repository?.historicalListing(widget.report);
+    if (!mounted || match == null) return;
+    setState(() {
+      if (match.automatic) {
+        _otherSource = match.product;
+      } else {
+        _reviewPack = match.product;
+      }
+    });
   }
 
   Widget _listingCard(ResearchedProduct listing) {
@@ -182,6 +188,15 @@ class _ReportContentState extends State<_ReportContent> {
     final sourcedTable = report.nutrients.isEmpty && listing != null
         ? listing.tables.firstOrNull
         : null;
+    final showDeclarations =
+        listing != null &&
+        report.ingredients.text == null &&
+        report.contains.text == null &&
+        report.mayContain.text == null &&
+        listing.section('ingredients') != null &&
+        [report.ingredients, report.contains, report.mayContain].every(
+          (s) => !const ['conflict', 'not_comparable'].contains(s.status),
+        );
     final identity = ResultsIdentityCard(
       comparison: sourcedTable != null && listing != null
           ? ComparisonProduct.listing(listing)
@@ -190,11 +205,15 @@ class _ReportContentState extends State<_ReportContent> {
       name: report.name,
       brand: report.brand,
       variant: report.variant,
-      quantity: report.quantity,
+      quantity:
+          report.quantity ??
+          (listing?.quantity == null
+              ? null
+              : "${listing!.quantity} · dated listing"),
       photo: widget.sessionPhoto,
-      imageUrl: photo?.url,
+      imageUrl: photo?.url ?? listing?.imageUrl,
       imageDescription: photo == null
-          ? null
+          ? listing?.imageAttribution
           : '${photo.attribution}. ${photo.license}.',
       barcode: report.barcode,
       actions: Column(
@@ -225,11 +244,13 @@ class _ReportContentState extends State<_ReportContent> {
                 'This dated table matches the barcode. The original catalogue report has no nutrition values.',
               ),
               const SizedBox(height: 12),
-              ResultsNutrientGrid(
-                rows: (sourcedTable['rows'] as List).cast<JsonMap>(),
-                basis: basisDescription(
-                  sourcedTable['basis'],
-                  sourcedTable['preparation'],
+              ResultsSurface(
+                child: NutritionChart(
+                  rows: (sourcedTable['rows'] as List).cast<JsonMap>(),
+                  basis: basisDescription(
+                    sourcedTable['basis'],
+                    sourcedTable['preparation'],
+                  ),
                 ),
               ),
             ],
@@ -306,12 +327,37 @@ class _ReportContentState extends State<_ReportContent> {
     final core = <Widget>[
       identity,
       const SizedBox(height: 16),
-      _ReportSummary(report: report),
+      if ((sourcedTable != null || showDeclarations) && listing != null)
+        _SourceSummary(
+          product: listing,
+          key: const Key('report-evidence-summary'),
+        )
+      else
+        _ReportSummary(report: report),
       const StudioSectionTitle(StudioSection.sources, 'Evidence at a glance'),
-      _EvidenceOverview(report: report),
+      _EvidenceOverview(
+        report: report,
+        listing: listing,
+        showDeclarations: showDeclarations,
+      ),
       const StudioSectionTitle(StudioSection.nutrition, 'Nutrition snapshot'),
-      nutrition,
-      if (_otherSource case final product?) _listingCard(product),
+      if (_reviewPack case final pack?) ...[
+        _PackOptions(
+          product: pack,
+          repository: widget.repository,
+          selectCurrent: true,
+        ),
+        const SizedBox(height: 12),
+      ],
+      if ((_reviewPack == null && listing?.metadata['pack_notice'] == null) ||
+          report.nutrients.isNotEmpty ||
+          sourcedTable != null)
+        nutrition,
+      if (listing != null) ...[
+        if (listing.metadata['pack_family'] is String)
+          _PackOptions(product: listing, repository: widget.repository),
+        _listingCard(listing),
+      ],
     ];
     final lower = <Widget>[
       if (report.sugar != null) ...[
@@ -319,6 +365,10 @@ class _ReportContentState extends State<_ReportContent> {
         _SugarReality(sugar: report.sugar!),
       ],
       const StudioSectionTitle(StudioSection.claims, 'Claim check'),
+      if (listing != null && listing.packStatements.isNotEmpty) ...[
+        _PackStatements(product: listing),
+        const SizedBox(height: 12),
+      ],
       claims,
     ];
     final supporting = <Widget>[
@@ -345,34 +395,45 @@ class _ReportContentState extends State<_ReportContent> {
       asideSection: StudioSection.ingredients,
       main: [...core, ...lower],
       aside: [
-        ResultsSurface(
-          padding: 16,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(report.ingredients.text ?? 'Not declared in this source'),
-              const SizedBox(height: 12),
-              Text(
-                'Check the current package.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
+        if (showDeclarations)
+          _SourceDeclarations(product: listing)
+        else
+          ResultsSurface(
+            padding: 16,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (report.ingredients.text case final text?)
+                  IngredientGuide(text)
+                else
+                  const Text('Not declared in this source'),
+                const SizedBox(height: 12),
+                Text(
+                  'Check the current package.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
           ),
-        ),
-        const StudioSectionTitle(
-          StudioSection.ingredients,
-          'Ingredient-function glossary',
-        ),
-        _IngredientPreview(report: report),
+        if (report.ingredientInsights.isNotEmpty) ...[
+          const StudioSectionTitle(
+            StudioSection.ingredients,
+            'Ingredient-function glossary',
+          ),
+          _IngredientPreview(report: report),
+        ],
+        if (!showDeclarations) ...[
+          const SizedBox(height: 14),
+          allergen,
+          const StudioSectionTitle(
+            StudioSection.ingredients,
+            'Ingredients & allergens',
+            topSpacing: 16,
+          ),
+          ingredients,
+        ],
         const SizedBox(height: 14),
-        allergen,
-        const StudioSectionTitle(
-          StudioSection.ingredients,
-          'Ingredients & allergens',
-          topSpacing: 16,
-        ),
-        ingredients,
-        const SizedBox(height: 14),
+        if (listing != null) const Text('Original catalogue report'),
         unknown,
         const StudioSectionTitle(
           StudioSection.sources,
@@ -540,11 +601,21 @@ class _ReportSummary extends StatelessWidget {
 }
 
 class _EvidenceOverview extends StatelessWidget {
-  const _EvidenceOverview({required this.report});
+  const _EvidenceOverview({
+    required this.report,
+    this.listing,
+    required this.showDeclarations,
+  });
+  final ResearchedProduct? listing;
+  final bool showDeclarations;
   final ProductReport report;
 
   @override
   Widget build(BuildContext context) {
+    final sourced =
+        report.nutrients.isEmpty &&
+        listing != null &&
+        listing!.tables.isNotEmpty;
     final available = report.nutrients
         .where((item) => item.value != null)
         .length;
@@ -554,10 +625,15 @@ class _EvidenceOverview extends StatelessWidget {
         ResultsFact(
           icon: 'document-text',
           title: 'Nutrition facts',
-          detail:
-              '$available available${unknown == 0 ? '' : ' · $unknown unknown or unresolved'}',
-          status: available > 0 ? 'Recorded' : 'Unknown',
-          uncertain: available == 0,
+          detail: sourced
+              ? 'The dated listing includes a nutrition table for this barcode.'
+              : '$available available${unknown == 0 ? '' : ' · $unknown unknown or unresolved'}',
+          status: sourced
+              ? 'Dated listing'
+              : available > 0
+              ? 'Recorded'
+              : 'Unknown',
+          uncertain: !sourced && available == 0,
         ),
         ResultsFact(
           icon: 'shield',
@@ -573,17 +649,21 @@ class _EvidenceOverview extends StatelessWidget {
         ResultsFact(
           icon: 'leaf',
           title: 'Ingredient declaration',
-          detail: report.ingredients.text == null
+          detail: showDeclarations
+              ? 'The ingredient list comes from the dated listing.'
+              : report.ingredients.text == null
               ? 'No usable declaration available.'
               : report.ingredients.completeness == 'partial'
               ? 'Part of the printed declaration is available.'
               : 'The recorded ingredient text is available.',
-          status: report.ingredients.text == null
+          status: showDeclarations
+              ? 'Dated listing'
+              : report.ingredients.text == null
               ? 'Unknown'
               : report.ingredients.completeness == 'partial'
               ? 'Partial'
               : 'Recorded',
-          uncertain: report.ingredients.text == null,
+          uncertain: !showDeclarations && report.ingredients.text == null,
         ),
         ResultsFact(
           icon: 'history',
@@ -703,40 +783,17 @@ class _NutritionSnapshot extends StatelessWidget {
   const _NutritionSnapshot({required this.nutrients});
   final List<ReportNutrient> nutrients;
 
-  // Keep the overview short. Every row, including alternate table bases and
-  // unresolved fields, remains available in the evidence disclosure below.
-  List<ReportNutrient> get _overview {
-    final selected = <ReportNutrient>[];
-    for (final name in const [
-      'energy',
-      'protein',
-      'sugars',
-      'fat',
-      'carbohydrates',
-      'carbohydrates_total',
-      'fibre',
-      'sodium',
-      'added_sugars',
-      'saturated_fat',
-      'salt',
-    ]) {
-      final match = nutrients
-          .where((item) => item.name == name && item.value != null)
-          .firstOrNull;
-      if (match != null) selected.add(match);
-      if (selected.length == 4) break;
-    }
-    return selected;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final rows = _overview;
-    final bases = rows.map((row) => row.basisLabel).toSet();
-    final shared = bases.length == 1;
-    return SectionCard(
+    final basis = nutrients
+        .where((row) => row.value != null)
+        .firstOrNull
+        ?.basisLabel;
+    final multiple = nutrients.any(
+      (row) => row.value != null && row.basisLabel != basis,
+    );
+    return ResultsSurface(
       key: const Key('report-nutrition-snapshot'),
-      padding: 12,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -747,57 +804,31 @@ class _NutritionSnapshot extends StatelessWidget {
                 'Sources disagree on some amounts. See the evidence below and check your pack.',
               ),
             )
-          else if (rows.isEmpty)
+          else if (basis == null)
             const Text(
               'No usable amounts were recorded. Check the nutrition table on the pack.',
             ),
-          if (rows.isNotEmpty)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-                final columns = constraints.maxWidth >= 650 * scale
-                    ? 4
-                    : constraints.maxWidth >= 252 * scale
-                    ? 2
-                    : 1;
-                return Column(
-                  children: [
-                    for (
-                      var start = 0;
-                      start < rows.length;
-                      start += columns
-                    ) ...[
-                      if (start > 0) const SizedBox(height: 8),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (
-                              var j = start;
-                              j < start + columns && j < rows.length;
-                              j++
-                            ) ...[
-                              if (j > start) const SizedBox(width: 8),
-                              Expanded(
-                                child: _SnapshotValue(
-                                  rows[j],
-                                  index: j,
-                                  showBasis: !shared,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                );
-              },
+          if (basis != null)
+            NutritionChart(
+              basis: basis,
+              rows: [
+                for (final row in nutrients)
+                  if (row.basisLabel == basis)
+                    {
+                      'nutrient': row.name,
+                      'value': row.value,
+                      'unit': row.unit,
+                      'qualifier': 'exact',
+                    },
+              ],
             ),
-          if (shared) ...[
-            const SizedBox(height: 10),
-            Text(bases.single, style: Theme.of(context).textTheme.bodySmall),
-          ],
+          if (multiple)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text(
+                'More serving sizes or preparations are listed below.',
+              ),
+            ),
           const SizedBox(height: 16),
           const Divider(height: 1),
           ExpansionTile(
@@ -815,85 +846,6 @@ class _NutritionSnapshot extends StatelessWidget {
               ],
             ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SnapshotValue extends StatelessWidget {
-  const _SnapshotValue(
-    this.nutrient, {
-    required this.index,
-    required this.showBasis,
-  });
-  final bool showBasis;
-  final ReportNutrient nutrient;
-  final int index;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final symbol = switch (nutrient.name) {
-      'energy' => Icons.local_fire_department_outlined,
-      'protein' => Icons.fitness_center_outlined,
-      'fat' => Icons.water_drop_outlined,
-      _ => Icons.view_in_ar_outlined,
-    };
-    final unknown = nutrient.value == null;
-    final value = unknown
-        ? nutrient.state == 'conflict'
-              ? 'Conflict'
-              : 'Unknown'
-        : '${_number(nutrient.value!)} ${nutrient.unit}';
-    return Container(
-      key: Key('report-nutrient-$index'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      decoration: BoxDecoration(
-        color: unknown
-            ? theme.colorScheme.surfaceContainerLow
-            : dark
-            ? const Color(0xff1d332b)
-            : const Color(0xffd8f4e8),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(symbol, size: 17, color: theme.colorScheme.primary),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  _human(nutrient.name),
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: unknown
-                  ? theme.colorScheme.onSurfaceVariant
-                  : theme.colorScheme.onSurface,
-              fontSize: unknown ? 16 : 20,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          if (showBasis) ...[
-            const SizedBox(height: 8),
-            Text(
-              nutrient.basisLabel,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
         ],
       ),
     );

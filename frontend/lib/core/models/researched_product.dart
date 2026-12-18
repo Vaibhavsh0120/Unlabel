@@ -313,6 +313,8 @@ class ResearchedProduct {
       }
       const origins = {
         'world.openfoodfacts.org': ['images.openfoodfacts.org'],
+        'www.flipkart.com': ['rukminim2.flixcart.com'],
+        'fetchnbuy.in': ['cdn.shopify.com'],
         'blinkit.com': ['cdn.grofers.com'],
         'business.bigbasket.com': ['www.bbassets.com'],
         'bbnow.bigbasket.com': ['www.bbassets.com'],
@@ -483,6 +485,17 @@ class ResearchedProduct {
   List<JsonMap> get tables => List<JsonMap>.unmodifiable(
     (raw['nutrition']['direct_tables'] as List).cast<JsonMap>(),
   );
+  List<String> get packStatements {
+    final claims = metadata['front_claims'];
+    if (claims is! List) return const [];
+    return claims
+        .whereType<String>()
+        .map((item) => item.trim())
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .toList();
+  }
+
   JsonMap get metadata =>
       raw['metadata'] is JsonMap ? raw['metadata'] as JsonMap : const {};
 }

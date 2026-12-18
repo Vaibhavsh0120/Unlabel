@@ -49,62 +49,53 @@ void main() {
       await loader.load();
     }
   });
-  testWidgets(
-    'reference evidence and nutrient grids adapt without hiding facts',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      for (final width in [390.0, 1440.0]) {
-        tester.view.physicalSize = Size(width, 900);
-        final input = jsonDecode(
-          File('../contracts/examples/label-report-v1.current.synthetic.json')
-              .readAsStringSync(),
-        ) as JsonMap;
-        final cells = input['nutrition']['tables'][0]['nutrients'] as JsonMap;
-        for (final field in ['energy', 'protein', 'fat']) {
-          cells[field] = {
-            ...cells[field] as JsonMap,
-            'value': 12.0,
-            'reason': null,
-          };
-        }
-        await tester.pumpWidget(
-          _app(ProductReport.fromJson(input), Brightness.dark),
-        );
-        await tester.pumpAndSettle();
-        final nutrition = tester.getRect(find.text('Nutrition facts'));
-        final claims = tester.getRect(find.text('Claim evidence'));
-        final ingredients = tester.getRect(find.text('Ingredient declaration'));
-        expect(nutrition.width, greaterThan(0));
-        expect(claims.width, greaterThan(0));
-        expect(ingredients.width, greaterThan(0));
-        final first = tester.getRect(
-          find.byKey(const Key('report-nutrient-0')),
-        );
-        final third = tester.getRect(
-          find.byKey(const Key('report-nutrient-2')),
-        );
-        final fourth = tester.getRect(
-          find.byKey(const Key('report-nutrient-3')),
-        );
-        expect(third.top, greaterThan(first.top));
-        if (width == 390) {
-          expect(
-            tester
-                .getSize(find.byKey(const Key('report-evidence-summary')))
-                .height,
-            lessThanOrEqualTo(240),
-            reason: 'The phone overview stays compact at default text size.',
-          );
-        }
-        expect(fourth.top, closeTo(third.top, 1));
-        expect(find.text('Total sugars'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
+  testWidgets('evidence and chart adapt without hiding facts', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final width in [390.0, 1440.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      final input = jsonDecode(
+        File('../contracts/examples/label-report-v1.current.synthetic.json')
+            .readAsStringSync(),
+      ) as JsonMap;
+      final cells = input['nutrition']['tables'][0]['nutrients'] as JsonMap;
+      for (final field in ['energy', 'protein', 'fat']) {
+        cells[field] = {
+          ...cells[field] as JsonMap,
+          'value': 12.0,
+          'reason': null,
+        };
       }
-    },
-  );
+      await tester.pumpWidget(
+        _app(ProductReport.fromJson(input), Brightness.dark),
+      );
+      await tester.pumpAndSettle();
+      final nutrition = tester.getRect(find.text('Nutrition facts'));
+      final claims = tester.getRect(find.text('Claim evidence'));
+      final ingredients = tester.getRect(find.text('Ingredient declaration'));
+      expect(nutrition.width, greaterThan(0));
+      expect(claims.width, greaterThan(0));
+      expect(ingredients.width, greaterThan(0));
+      final first = tester.getRect(find.byKey(const Key('nutrition-energy')));
+      final third = tester.getRect(find.byKey(const Key('nutrition-protein')));
+      final fourth = tester.getRect(find.byKey(const Key('nutrition-fat')));
+      expect(third.top, greaterThan(first.top));
+      if (width == 390) {
+        expect(
+          tester
+              .getSize(find.byKey(const Key('report-evidence-summary')))
+              .height,
+          lessThanOrEqualTo(240),
+          reason: 'The phone overview stays compact at default text size.',
+        );
+      }
+      expect(fourth.top, greaterThanOrEqualTo(third.bottom));
+      expect(find.text('Total sugars'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
 
   testWidgets(
     'allergen tab and missing facts disclosure retain their details',

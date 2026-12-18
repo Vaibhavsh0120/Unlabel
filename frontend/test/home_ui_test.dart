@@ -804,6 +804,34 @@ void main() {
     expect(continued, isTrue);
   });
 
+  testWidgets('navigation labels fit the 320 px bar at double text size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 740);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          bottomNavigationBar: MobileNavigation(
+            selectedIndex: 2,
+            onDestinationSelected: (_) {},
+          ),
+        ),
+        scale: 2,
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final name in ['Home', 'Scan', 'Compare', 'Saved']) {
+      final label = tester.widget<Text>(find.text(name));
+      expect(label.maxLines, 1);
+      expect(tester.getSize(find.text(name)).width, lessThanOrEqualTo(70));
+      expect(find.bySemanticsLabel(name), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('all four navigation targets are accessible and actionable', (
     tester,
   ) async {

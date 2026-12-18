@@ -118,12 +118,15 @@ class _ExtractedContentState extends State<_ExtractedContent> {
         ),
         const StudioSectionTitle(StudioSection.nutrition, 'Nutrition Snapshot'),
         if (tables.isNotEmpty)
-          ResultsNutrientGrid(
-            rows: (tables.first['rows'] as List)
-                .map((row) => Map<String, dynamic>.from(row as Map))
-                .toList(),
-            basis:
-                '${tables.first['basis']['printed_text']} · ${tables.first['preparation'].toString().replaceAll('_', ' ')}',
+          ResultsSurface(
+            child: NutritionChart(
+              showLevels: false,
+              rows: (tables.first['rows'] as List)
+                  .map((row) => Map<String, dynamic>.from(row as Map))
+                  .toList(),
+              basis:
+                  '${tables.first['basis']['printed_text']} · ${tables.first['preparation'].toString().replaceAll('_', ' ')}',
+            ),
           ),
         const StudioSectionTitle(
           StudioSection.nutrition,
@@ -232,10 +235,12 @@ class _ExtractedContentState extends State<_ExtractedContent> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 12),
-              ResultsSelectableText(
-                label.ingredients ??
-                    'Ingredient information unknown. Add a back-label photo.',
-              ),
+              if (label.ingredients case final text?)
+                IngredientGuide(text)
+              else
+                const Text(
+                  'Ingredient information unknown. Add a back-label photo.',
+                ),
             ],
           ),
         ),

@@ -207,6 +207,7 @@ class _ExactRepository extends _Repository {
   String pack = '4 kg';
   bool ambiguous = false;
   bool conflict = false;
+  bool reused = false;
   final pending = Completer<void>();
   JsonMap get identity => _identity('Synthetic protein powder')
     ..addAll({
@@ -238,7 +239,13 @@ class _ExactRepository extends _Repository {
     observation['eligibility'] = 'exact_sku';
     if (!conflict) {
       result['conflict_fields'] = [];
-      observation['metadata'] = <String, dynamic>{};
+      observation['metadata'] = <String, dynamic>{
+        if (reused) ...{
+          'pack_family': 'Synthetic protein powder',
+          'pack_notice': 'Check the weight on the pack.',
+          'front_claims': ['Original recipe'],
+        },
+      };
     }
     return ResearchedProduct.fromJson(result);
   }
@@ -461,6 +468,39 @@ void main() {
       expect(results.last.coverage, isNull);
     },
   );
+  testWidgets(
+    'reused barcode needs an explicit pack choice before displaying a listing',
+    (tester) async {
+      final repo = _ExactRepository()
+        ..reused = true
+        ..pending.complete();
+      addTearDown(repo.close);
+      final report = _missingTableReport();
+      expect(await repo.exactHistoricalListing(report), isNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ProductInfoPage.report(
+            report: report,
+            store: LocalStore(preferences: _Preferences()),
+            onChanged: () {},
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Choose your pack'), findsOneWidget);
+      expect(find.text('Original recipe'), findsNothing);
+      final button = find.text('View 4 kg label');
+      await Scrollable.ensureVisible(tester.element(button), alignment: .4);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Original recipe'), findsOneWidget);
+      expect(report.nutrients, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'published research snapshot and its images can be read by the client',
     () {

@@ -355,6 +355,8 @@ class ResearchSearchResult(ResearchModel):
 
 IMAGE_HOSTS = {
     'world.openfoodfacts.org': {'images.openfoodfacts.org'},
+    'www.flipkart.com': {'rukminim2.flixcart.com'},
+    'fetchnbuy.in': {'cdn.shopify.com'},
     'blinkit.com': {'cdn.grofers.com'},
     'business.bigbasket.com': {'www.bbassets.com'},
     'bbnow.bigbasket.com': {'www.bbassets.com'},

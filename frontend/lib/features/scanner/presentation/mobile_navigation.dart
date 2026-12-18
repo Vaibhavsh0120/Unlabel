@@ -121,6 +121,27 @@ class _MobileNavigationState extends State<MobileNavigation>
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final slot = constraints.maxWidth / 4;
+                      // All four destinations share the width of the longest
+                      // label, even when the selected weight changes.
+                      final style = Theme.of(context).textTheme.labelSmall!;
+                      final scaler = MediaQuery.textScalerOf(context);
+                      final measure = TextPainter(
+                        text: TextSpan(
+                          text: 'Compare',
+                          style: style.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        textDirection: Directionality.of(context),
+                        textScaler: scaler,
+                        maxLines: 1,
+                      )..layout();
+                      final labelScale = measure.width > slot - 6
+                          ? TextScaler.linear(
+                              ((slot - 6) / measure.width).clamp(0.01, 1) *
+                                  scaler.scale(style.fontSize!) /
+                                  style.fontSize!,
+                            )
+                          : scaler;
+                      measure.dispose();
                       final rtl =
                           Directionality.of(context) == TextDirection.rtl;
                       int logicalSlot(double x) {
@@ -234,6 +255,7 @@ class _MobileNavigationState extends State<MobileNavigation>
                                   for (var index = 0; index < 4; index++)
                                     Expanded(
                                       child: _Destination(
+                                        labelScale: labelScale,
                                         index: index,
                                         selected: widget.selectedIndex == index,
                                         highlighted:
@@ -264,11 +286,13 @@ class _MobileNavigationState extends State<MobileNavigation>
 
 class _Destination extends StatelessWidget {
   const _Destination({
+    required this.labelScale,
     required this.index,
     required this.selected,
     required this.highlighted,
     required this.onTap,
   });
+  final TextScaler labelScale;
   final int index;
   final bool selected;
   final bool highlighted;
@@ -303,14 +327,19 @@ class _Destination extends StatelessWidget {
                   children: [
                     _destinationIcon(index, color),
                     const SizedBox(height: 4),
-                    Text(
-                      _labels[index],
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: color,
-                        fontWeight: highlighted
-                            ? FontWeight.w700
-                            : FontWeight.w500,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _labels[index],
+                        maxLines: 1,
+                        textScaler: labelScale,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: color,
+                          fontWeight: highlighted
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
                       ),
                     ),
                   ],

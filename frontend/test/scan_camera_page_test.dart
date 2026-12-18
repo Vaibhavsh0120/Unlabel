@@ -183,9 +183,16 @@ Future<void> _show(
 }
 
 Future<void> _finishRead(WidgetTester tester) async {
-  await tester.runAsync(
-    () async => Future<void>.delayed(const Duration(milliseconds: 30)),
-  );
+  // Native decoding needs real event-loop time. The processing indicator
+  // keeps scheduling frames until the decoder returns on slower runners.
+  for (var attempt = 0; attempt < 100; attempt++) {
+    await tester.runAsync(
+      () async => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+    if (find.byType(ScanProcessingOverlay).evaluate().isEmpty) break;
+  }
+  expect(find.byType(ScanProcessingOverlay), findsNothing);
   await tester.pumpAndSettle();
 }
 

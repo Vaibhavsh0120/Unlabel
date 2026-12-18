@@ -45,8 +45,18 @@ class ProductResultsLayout extends StatelessWidget {
           fontSize: compact ? 14 : 14,
         ),
         bodyLarge: body.bodyLarge?.copyWith(fontSize: compact ? 14 : 16),
-        bodyMedium: body.bodyMedium?.copyWith(fontSize: compact ? 14 : 14),
-        bodySmall: body.bodySmall?.copyWith(fontSize: compact ? 12 : 12),
+        bodyMedium: body.bodyMedium?.copyWith(
+          fontSize: compact ? 14 : 15,
+          height: 1.48,
+          letterSpacing: 0,
+          fontWeight: FontWeight.w400,
+        ),
+        bodySmall: body.bodySmall?.copyWith(
+          fontSize: compact ? 12 : 13,
+          height: 1.42,
+          letterSpacing: 0,
+          fontWeight: FontWeight.w400,
+        ),
       );
       return Theme(
         data: base.copyWith(textTheme: typography),
@@ -104,122 +114,6 @@ class ProductResultsLayout extends StatelessWidget {
       header: header ?? const SizedBox.shrink(),
       blocks: blocks,
     );
-  }
-}
-
-/// A single table only: original units, qualifiers and basis remain attached.
-class ResultsNutrientGrid extends StatelessWidget {
-  const ResultsNutrientGrid({
-    required this.rows,
-    required this.basis,
-    super.key,
-  });
-  final List<Map<String, dynamic>> rows;
-  final String basis;
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SectionCard(
-      padding: 12,
-      child: LayoutBuilder(
-        builder: (context, area) {
-          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-          final count = area.maxWidth >= 650 * scale
-              ? 4
-              : area.maxWidth >= 252 * scale
-              ? 2
-              : 1;
-          final tiles = [
-            for (final entry in const [
-              ('energy', 'Energy', Icons.local_fire_department_outlined),
-              ('protein', 'Protein', Icons.fitness_center_outlined),
-              ('sugars', 'Total sugars', Icons.view_in_ar_outlined),
-              ('fat', 'Fat', Icons.water_drop_outlined),
-              ('carbohydrates', 'Carbohydrates', Icons.grain_outlined),
-              ('carbohydrates_total', 'Total carbs', Icons.grain_outlined),
-              ('fibre', 'Fibre', Icons.eco_outlined),
-              ('sodium', 'Sodium', Icons.scatter_plot_outlined),
-              ('added_sugars', 'Added sugars', Icons.view_in_ar_outlined),
-              ('saturated_fat', 'Saturated fat', Icons.water_drop_outlined),
-            ])
-              if (_value(entry.$1) != 'Unknown') entry,
-          ].take(4).toList();
-          final columns = tiles.length < count ? tiles.length : count;
-          if (columns == 0) {
-            return Text('See the individual rows below. $basis');
-          }
-          final width = (area.maxWidth - 10 * (columns - 1)) / columns;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  for (final (key, title, icon) in tiles)
-                    SizedBox(
-                      width: width,
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer.withValues(
-                            alpha: .45,
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: theme.colorScheme.outlineVariant,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              icon,
-                              size: 21,
-                              color: theme.colorScheme.primary,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(title, style: theme.textTheme.bodySmall),
-                            Text(
-                              _value(key),
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(basis, style: theme.textTheme.bodySmall),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  String _value(String key) {
-    final matching = rows.where((row) => row['nutrient'] == key).toList();
-    if (matching.length != 1 ||
-        matching.single['value'] == null ||
-        matching.single['qualifier'] == 'unknown') {
-      return 'Unknown';
-    }
-    final row = matching.single;
-    final prefix = switch (row['qualifier']) {
-      'less_than' => '< ',
-      'less_than_or_equal' => '≤ ',
-      'greater_than' => '> ',
-      'greater_than_or_equal' => '≥ ',
-      'approximate' => '≈ ',
-      _ => '',
-    };
-    final amount = row['value'].toString().replaceFirst(RegExp(r'\.0$'), '');
-    return '$prefix$amount ${row['unit'] ?? ''}'.trim();
   }
 }
 
@@ -624,7 +518,7 @@ class ResultsFactsGrid extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final regularText = MediaQuery.textScalerOf(context).scale(16) < 23;
-      final columns = !regularText || constraints.maxWidth < 340
+      final columns = !regularText || constraints.maxWidth < 385
           ? 1
           : constraints.maxWidth >= 760
           ? 4
@@ -670,7 +564,7 @@ class ResultsAllergenNotice extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: declared
-            ? theme.colorScheme.errorContainer
+            ? theme.colorScheme.error.withValues(alpha: .085)
             : (theme.brightness == Brightness.dark
                   ? const Color(0xff302717)
                   : const Color(0xfffff4dc)),
@@ -686,9 +580,9 @@ class ResultsAllergenNotice extends StatelessWidget {
         children: [
           Icon(
             declared ? Icons.warning_amber_rounded : Icons.error_outline,
-            size: 32,
+            size: 24,
             color: declared
-                ? theme.colorScheme.onErrorContainer
+                ? theme.colorScheme.error
                 : (theme.brightness == Brightness.dark
                       ? const Color(0xffffbf5a)
                       : const Color(0xff8b5900)),
@@ -726,6 +620,7 @@ class ResultsAllergenNotice extends StatelessWidget {
                 const SizedBox(height: 6),
                 const Text(
                   'Check your current package. Missing information does not mean allergy-safe.',
+                  style: TextStyle(fontSize: 12, height: 1.45),
                 ),
               ],
             ),

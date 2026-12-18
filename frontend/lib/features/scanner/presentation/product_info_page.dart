@@ -10,12 +10,15 @@ import '../../../core/notifications/notification_controller.dart';
 import '../../../core/network/unlabel_repository.dart';
 import '../../../core/storage/local_store.dart';
 import 'product_results_layout.dart';
+import 'nutrition_chart.dart';
+import 'ingredient_guide.dart';
 import 'label_studio_layout.dart';
 import 'report_presentation.dart';
 import 'ui_components.dart';
 import 'app_shell.dart';
 
 part 'product_info_report.dart';
+part 'pack_options.dart';
 part 'product_info_research.dart';
 part 'product_info_extracted.dart';
 part 'product_info_supplements.dart';

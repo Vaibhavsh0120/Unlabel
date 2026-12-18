@@ -409,6 +409,15 @@ class UnlabelRepository {
   Future<ResearchedProduct?> exactHistoricalListing(
     ProductReport report,
   ) async {
+    final match = await historicalListing(report);
+    return match != null && match.automatic ? match.product : null;
+  }
+
+  // A printed barcode may span several promotional sizes. Allow readers to
+  // inspect the listing, but never auto-select it when the size is ambiguous.
+  Future<({ResearchedProduct product, bool automatic})?> historicalListing(
+    ProductReport report,
+  ) async {
     final code = report.barcode;
     if (!report.isHistorical || code == null) return null;
     final fields = report.raw['resolved']?['fields'];
@@ -433,19 +442,23 @@ class UnlabelRepository {
       if (listing.entryId != candidate.entryId ||
           listing.barcode != candidate.barcode ||
           listing.match != 'exact_sku' ||
-          listing.conflictFields.isNotEmpty ||
-          (conflicts is List && conflicts.isNotEmpty)) {
+          listing.conflictFields.isNotEmpty) {
         return null;
       }
       // A reused code or a different pack size must not silently change the
       // product selected by the reader.
       String? pack(String? value) =>
           value?.toLowerCase().replaceAll(RegExp(r'\s+'), '');
-      if (report.quantity != null &&
-          pack(report.quantity) != pack(listing.quantity)) {
-        return null;
-      }
-      return listing;
+      final mismatch =
+          report.quantity != null &&
+          pack(report.quantity) != pack(listing.quantity);
+      final review =
+          mismatch ||
+          (conflicts is List && conflicts.isNotEmpty) ||
+          (listing.metadata['pack_notice'] is String &&
+              listing.tables.isNotEmpty);
+      if (review && listing.metadata['pack_family'] is! String) return null;
+      return (product: listing, automatic: !review);
     } on AppFailure {
       return null;
     }

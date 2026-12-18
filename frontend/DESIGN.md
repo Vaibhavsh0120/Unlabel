@@ -403,3 +403,24 @@ A historical report can show a separately labelled website table if it has
 no nutrition rows. Compare can use that listing for an empty table when a
 single exact pack matches and there are no conflicting fields. Keep the saved
 report unchanged. Never calculate differences from incompatible bases.
+
+## Reading a product report
+
+Place nutrition, ingredients and evidence in that reading order. Keep one
+scroll surface and pinned section links. On wide layouts, place each block
+under the shortest column. On small screens and at enlarged text sizes,
+let labels and values wrap. Keep long original ingredient declarations behind
+a disclosure when a compact summary is available. Explain only matched
+functions in the [reviewed glossary](../data/knowledge/provenance/glossary-v2.md).
+Keep allergen information visible independently of the guide.
+
+Chart one table at a time. Use one labelled gram scale, tabular numerals,
+a neutral colour for nutrients without a band, and words alongside colour.
+Do not graph bounds or missing values. Avoid motion when the device requests
+reduced animation. The levels use the per-100 g food and per-100 ml drink
+concentrations in tables 2 and 3 of the
+[UK front-of-pack guide](https://assets.publishing.service.gov.uk/media/5a80cd03ed915d74e33fc7c5/FoP_Nutrition_labelling_UK_guidance.pdf#page=19).
+This is a concentration comparison only. No portion override, dietary
+target, overall rating or Indian compliance verdict is applied. For sodium,
+[the salt equivalent](https://www.leedsth.nhs.uk/patients/resources/salt-high-blood-pressure-stroke-and-heart-conditions/)
+is sodium in grams multiplied by 2.5. Retain the original sodium value.

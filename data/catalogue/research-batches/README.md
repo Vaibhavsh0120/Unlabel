@@ -77,3 +77,25 @@ The manufacturer panel links include the 4 kg Vanilla Ice Cream Gold Standard
 Whey label. Its 31 g scoop and 100 g table retain their separate quantities.
 Only explicit declarations appear as allergen evidence. A blank field cannot
 establish that an allergen is absent.
+
+## Bourbon biscuits and moong dal
+
+The [39-pack register](india-biscuits-moong-dal.csv) covers 17 brands with
+39 ingredient lists and 390 values across 41 tables. There are 23 barcode
+references. The other packs are available by name. The snapshot contains
+1,150 observations after 38 additions and one update to the 110 g Too Yumm!
+Moong Dal listing. Its earlier version remains in the preceding snapshot.
+The register links to the source pages, relevant panels and dated reports.
+
+- Sunfeast Dark Fantasy Bourbon has five listings. The 55.8 g promotional
+  wrapper prints 8901725016258. The retailer and earlier wrappers differ.
+  The 40% offer is recorded as printed. The stated comparison with 46.5 g
+  gives a 20% increase. The offer remains unresolved.
+- Too Yumm! Moong Dal has four sizes. The 140 g and 190 g backs both show
+  8906090573658. Check the selected weight and use the separate 190 g
+  listing when appropriate. The 31 g listing gives 8906090573641 and an
+  ingredient declaration without a nutrition table. No amounts were copied
+  from another size. Check current packaging for differences.
+- Statements on pack fronts are searchable observations. They have no
+  independent assessment status. The Open Food Facts image attribution and
+  [source licensing](../README.md) remain attached.

@@ -80,6 +80,9 @@ OFF_NUTRIENTS = {
     "salt": "salt",
 }
 METADATA_FIELDS = {
+    "front_claims",
+    "pack_family",
+    "pack_notice",
     "evidence",
     "conflicts",
     "unknowns",

@@ -1,5 +1,21 @@
 # Releases
 
+## 1.4.0 product reports and Indian snack labels
+
+Flutter 1.4.0+26 uses a single scrolling report with independently filled
+columns on wide screens. Bars compare grams from a single table. The level
+guide uses UK concentration thresholds for context. It leaves limits, unclear
+bases and unconfirmed photo readings ungraded. Ingredient highlights help
+readers locate oil, salt, sugar and recognised additives. The original wording,
+allergen statements, evidence and preparation basis remain available.
+
+The [snack register](../data/catalogue/research-batches/india-biscuits-moong-dal.csv)
+records 38 additions and one revised 110 g listing. Both the old and the new
+observations are retained in their respective snapshots. Backend 1.4.0 allows
+two additional reviewed retailer image origins. Where a barcode spans multiple
+pack sizes the app offers separate labels for explicit selection. The saved
+report is unchanged.
+
 ## 1.3.1 catalogue search ordering
 
 Backend 1.3.1 gives product names priority over words found only in an
