@@ -366,20 +366,22 @@ class _ReportContentState extends State<_ReportContent> {
         StudioSection.nutrition,
         wrapper.isEmpty ? 'Nutrition snapshot' : 'Printed on the wrapper',
       ),
+      if (report.sugar case final sugar?
+          when wrapper.isEmpty && sourcedTable == null) ...[
+        SugarCubes(grams: sugar.grams, basis: sugar.basisLabel),
+        const SizedBox(height: 12),
+      ],
+      if ((_reviewPack == null && listing?.metadata['pack_notice'] == null) ||
+          report.nutrients.isNotEmpty ||
+          sourcedTable != null)
+        nutrition,
       if (_reviewPack case final pack?) ...[
         if (wrapper.isNotEmpty) ...[
-          Text(
-            pack.packStatements.join(' · '),
-            style: theme.textTheme.titleSmall,
-          ),
-          const SizedBox(height: 10),
           ResultsSurface(
             child: NutritionChart(rows: wrapper, basis: 'Per 100 g'),
           ),
           const SizedBox(height: 10),
-          const Text(
-            'Partial panel for this barcode. The earlier catalogue entry has a different pack size.',
-          ),
+          const Text('Partial wrapper · check your pack size.'),
           const SizedBox(height: 12),
         ],
         _PackOptions(
@@ -389,10 +391,6 @@ class _ReportContentState extends State<_ReportContent> {
         ),
         const SizedBox(height: 12),
       ],
-      if ((_reviewPack == null && listing?.metadata['pack_notice'] == null) ||
-          report.nutrients.isNotEmpty ||
-          sourcedTable != null)
-        nutrition,
       if (listing != null) ...[
         if (listing.metadata['pack_family'] is String)
           _PackOptions(product: listing, repository: widget.repository),
@@ -400,10 +398,6 @@ class _ReportContentState extends State<_ReportContent> {
       ],
     ];
     final lower = <Widget>[
-      if (report.sugar != null) ...[
-        const StudioSectionTitle(StudioSection.sugar, 'Sugar reality'),
-        _SugarReality(sugar: report.sugar!),
-      ],
       const StudioSectionTitle(StudioSection.claims, 'Claim check'),
       if (printed != null) _PackStatements(product: printed),
       if (listing != null && listing.packStatements.isNotEmpty) ...[
@@ -863,6 +857,7 @@ class _NutritionSnapshot extends StatelessWidget {
             ),
           if (basis != null)
             NutritionChart(
+              showCubes: false,
               basis: basis,
               rows: [
                 for (final row in nutrients)
@@ -903,60 +898,6 @@ class _NutritionSnapshot extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SugarReality extends StatelessWidget {
-  const _SugarReality({required this.sugar});
-  final SugarView sugar;
-
-  @override
-  Widget build(BuildContext context) => SectionCard(
-    key: const Key('report-sugar-reality'),
-    padding: 18,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final wide =
-            constraints.maxWidth >= 550 &&
-            MediaQuery.textScalerOf(context).scale(14) <= 21;
-        final artwork = SizedBox(
-          width: wide ? 150 : 100,
-          child: CornerArtwork(
-            asset: 'assets/artwork/sugar-cubes.webp',
-            height: wide ? 120 : 88,
-          ),
-        );
-        final copy = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'About ${_number(sugar.cubes)} sugar cubes',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${_number(sugar.grams)} g total sugars · ${sugar.basisLabel}',
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'An approximate visual conversion using 4 g per cube. Total sugar alone does not tell us how much sugar was added.',
-            ),
-          ],
-        );
-        return wide
-            ? Row(
-                children: [
-                  artwork,
-                  const SizedBox(width: 20),
-                  Expanded(child: copy),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [artwork, const SizedBox(height: 8), copy],
-              );
-      },
-    ),
-  );
 }
 
 class _NutrientRow extends StatelessWidget {

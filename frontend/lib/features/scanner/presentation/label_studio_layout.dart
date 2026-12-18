@@ -4,7 +4,7 @@ import 'package:flutter/rendering.dart';
 import '../../../core/layout/window_layout.dart';
 import 'ui_components.dart';
 
-enum StudioSection { overview, nutrition, ingredients, claims, sources, sugar }
+enum StudioSection { overview, nutrition, ingredients, claims, sources }
 
 /// Typed section boundaries keep navigation independent of displayed wording.
 class StudioSectionTitle extends SectionTitle {
@@ -130,7 +130,6 @@ class _LabelStudioLayoutState extends State<LabelStudioLayout> {
 
       final nutrition = take(StudioSection.nutrition, limit: 1);
       final ingredients = take(StudioSection.ingredients, limit: 1);
-      final sugar = take(StudioSection.sugar);
       final evidence = take(StudioSection.overview);
       // The tallest block used to reserve an entire row. Let each new
       // section follow the shortest column, including after a disclosure opens.
@@ -138,7 +137,6 @@ class _LabelStudioLayoutState extends State<LabelStudioLayout> {
       final ordered = [
         ...nutrition,
         ...ingredients,
-        ...sugar,
         ...evidence,
         ...rest.where((b) => b.section == StudioSection.claims),
         ...rest.where((b) => b.section != StudioSection.claims),

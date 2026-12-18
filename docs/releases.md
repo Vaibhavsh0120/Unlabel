@@ -1,5 +1,16 @@
 # Releases
 
+## 1.4.3 visual nutrition summary
+
+Flutter 1.4.3+29 fits wide wrappers and tall packages to their original
+shape in reports, Compare and the library. The zoom viewer keeps the entire
+image visible without a white square behind it.
+
+Nutrition leads with a graphic before pack selection. For a known basis,
+one cube represents about 4 g of total sugars. A partial cube shows the
+remainder. The wrapper and each reference label keep separate amounts.
+The bars show higher concentration bands first.
+
 ## 1.4.2 barcode view and pack references
 
 Flutter 1.4.2+28 leaves the camera and still preview clear of instruction

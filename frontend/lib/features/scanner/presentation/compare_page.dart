@@ -947,44 +947,34 @@ class _ComparePageState extends State<ComparePage> {
         ],
       ],
     );
-    final thumbnail = report != null
-        ? StoredProductPhoto(report: report, size: dimension)
+    final photo = report != null
+        ? StoredProductPhoto(report: report, size: dimension, zoom: true)
+        : listing != null && imageUrl != null
+        ? ProductPhotoFrame(
+            edge: dimension,
+            name: listing.name,
+            zoomUrl: imageUrl,
+            child: Image.network(
+              imageUrl,
+              fit: BoxFit.contain,
+              webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+              semanticLabel:
+                  '${listing.name}. ${listing.imageAttribution}. ${listing.imageLicense}',
+              errorBuilder: (_, _, _) => SizedBox.square(
+                dimension: dimension,
+                child: const Icon(Icons.inventory_2_outlined),
+              ),
+            ),
+          )
         : SizedBox.square(
             dimension: dimension,
-            child: Center(
-              child: listing?.imageUrl != null
-                  ? Container(
-                      width: dimension,
-                      height: dimension,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Image.network(
-                        listing!.imageUrl!,
-                        fit: BoxFit.contain,
-                        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-                        semanticLabel:
-                            '${listing.name}. ${listing.imageAttribution}. ${listing.imageLicense}',
-                        errorBuilder: (_, _, _) =>
-                            const Icon(Icons.inventory_2_outlined),
-                      ),
-                    )
-                  : Icon(
-                      product == null
-                          ? Icons.add_circle_outline
-                          : Icons.inventory_2_outlined,
-                      color: accent,
-                      size: compact ? 38 : 48,
-                    ),
+            child: Icon(
+              product == null
+                  ? Icons.add_circle_outline
+                  : Icons.inventory_2_outlined,
+              color: accent,
+              size: compact ? 38 : 48,
             ),
-          );
-    final photo = imageUrl == null || product == null
-        ? thumbnail
-        : ExpandableProductPhoto(
-            name: product.name,
-            url: imageUrl,
-            child: thumbnail,
           );
     return Card(
       key: ValueKey('compare-product-$side'),

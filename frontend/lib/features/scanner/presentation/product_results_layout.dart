@@ -194,50 +194,50 @@ class ResultsIdentityCard extends StatelessWidget {
               ],
             ],
           );
-    final fallback = Semantics(
-      label: 'Product photo unavailable',
-      child: const Center(
-        child: Icon(
-          Icons.inventory_2_outlined,
-          size: 36,
-          color: Color(0xff155b4b),
+    final edge = photo == null && imageUrl == null
+        ? (compact ? 76.0 : 132.0)
+        : compact
+        ? (MediaQuery.sizeOf(context).width * .33).clamp(100.0, 158.0)
+        : 192.0;
+    final fallback = SizedBox.square(
+      dimension: edge,
+      child: Semantics(
+        label: 'Product photo unavailable',
+        child: const ColoredBox(
+          color: Color(0x2210d8ac),
+          child: Center(
+            child: Icon(
+              Icons.inventory_2_outlined,
+              size: 36,
+              color: Color(0xffb7f8e4),
+            ),
+          ),
         ),
       ),
     );
-    final thumbnail = ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: SizedBox.square(
-        dimension: photo == null && imageUrl == null
-            ? (compact ? 76 : 132)
-            : compact
-            ? (MediaQuery.sizeOf(context).width * .33).clamp(100.0, 158.0)
-            : 192,
-        child: ColoredBox(
-          color: const Color(0xfff4f8f6),
-          child: photo != null
-              ? Image.memory(
-                  photo!,
-                  fit: BoxFit.contain,
-                  semanticLabel: 'Your session photo of $name',
-                  errorBuilder: (_, _, _) => fallback,
-                )
-              : imageUrl != null
-              ? Image.network(
-                  imageUrl!,
-                  webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-                  fit: BoxFit.contain,
-                  semanticLabel: imageDescription ?? 'Product photo of $name',
-                  loadingBuilder: (_, child, progress) =>
-                      progress == null ? child : fallback,
-                  errorBuilder: (_, _, _) => fallback,
-                )
-              : fallback,
-        ),
-      ),
+    final image = ProductPhotoFrame(
+      edge: edge,
+      name: name,
+      zoomUrl: photo == null ? imageUrl : null,
+      child: photo != null
+          ? Image.memory(
+              photo!,
+              fit: BoxFit.contain,
+              semanticLabel: 'Your session photo of $name',
+              errorBuilder: (_, _, _) => fallback,
+            )
+          : imageUrl != null
+          ? Image.network(
+              imageUrl!,
+              webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+              fit: BoxFit.contain,
+              semanticLabel: imageDescription ?? 'Product photo of $name',
+              loadingBuilder: (_, child, progress) =>
+                  progress == null ? child : fallback,
+              errorBuilder: (_, _, _) => fallback,
+            )
+          : fallback,
     );
-    final image = imageUrl != null && photo == null
-        ? ExpandableProductPhoto(name: name, url: imageUrl!, child: thumbnail)
-        : thumbnail;
     final barcodeLine = barcode == null
         ? null
         : Row(

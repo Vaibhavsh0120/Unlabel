@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-enum ArtworkScene { welcome, scan, compare, library, sugar, insight }
+enum ArtworkScene { welcome, scan, compare, library, insight }
 
 /// Local decoration. The label, controls and layout never move with the art.
 class DepthArtwork extends StatefulWidget {

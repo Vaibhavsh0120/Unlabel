@@ -363,9 +363,17 @@ use a single list. Keep the date and actions separate from the tappable identity
 Give packaging the full available width of a compact Compare card up to 188 px.
 Wider cards reserve up to 210 px. Use contain fitting for the entire pack and
 open the original sourced photo in a dismissible zoom viewer. The session
-photo of a local scan stays on the device.
+photo of a local scan stays on the device. Clip the actual photo bounds.
+Keep the space around wide and tall images transparent. Place the zoom
+control on the photo edge.
 
-Welcome, Home, Compare, sugar cubes, library empty states and compact insight
+Lead with the graphic for the selected source. Put pack controls underneath.
+The sugar display uses the 4 g approximation on the original basis. Draw
+individual cubes plus a proportional final cube. Missing values, bounds,
+added sugars alone and unconfirmed OCR never produce a cube count. Show the
+number beyond 50 as a remainder. Reduce motion skips the reveal.
+
+Welcome, Home, Compare, library empty states and compact insight
 art use local perspective-projected leaves and highlights. The welcome beam
 tracks the printed barcode. Keep titles, input controls and navigation still.
 Motion settles within 4.2 seconds and can replay on pointer entry or a tap on

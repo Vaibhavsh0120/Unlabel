@@ -400,7 +400,13 @@ class _LibraryPageState extends State<LibraryPage> {
 /// Provider photos are distinct from decorative app artwork. Invalid or absent
 /// descriptors use a neutral package icon, never a made-up product picture.
 class StoredProductPhoto extends StatelessWidget {
-  const StoredProductPhoto({required this.report, this.size = 76, super.key});
+  const StoredProductPhoto({
+    required this.report,
+    this.size = 76,
+    this.zoom = false,
+    super.key,
+  });
+  final bool zoom;
 
   final ProductReport report;
   final double size;
@@ -408,36 +414,40 @@ class StoredProductPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final descriptor = ReportImageDescriptor.fromReport(report);
-    final fallback = Center(
-      child: FeatureIcon('document-text', size: size * .4),
-    );
-    return SizedBox.square(
+    final fallback = SizedBox.square(
       dimension: size,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: descriptor == null
-              ? fallback
-              : Tooltip(
-                  message:
-                      '${descriptor.attribution} · ${descriptor.license}\n${descriptor.licenseUrl}',
-                  child: Image.network(
-                    descriptor.url,
-                    webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-                    fit: BoxFit.contain,
-                    semanticLabel:
-                        'Product photo of ${report.name}. ${descriptor.attribution}. ${descriptor.license}.',
-                    loadingBuilder: (context, image, progress) =>
-                        progress == null ? image : fallback,
-                    errorBuilder: (context, error, stackTrace) => fallback,
-                  ),
-                ),
+        child: Center(child: FeatureIcon('document-text', size: size * .4)),
+      ),
+    );
+    if (descriptor == null) return fallback;
+    final frame = ProductPhotoFrame(
+      edge: size,
+      name: report.name,
+      zoomUrl: zoom ? descriptor.url : null,
+      child: Tooltip(
+        message:
+            '${descriptor.attribution} · ${descriptor.license}\n${descriptor.licenseUrl}',
+        child: Image.network(
+          descriptor.url,
+          webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+          fit: BoxFit.contain,
+          semanticLabel:
+              'Product photo of ${report.name}. ${descriptor.attribution}. ${descriptor.license}.',
+          loadingBuilder: (_, image, progress) =>
+              progress == null ? image : fallback,
+          errorBuilder: (_, _, _) => fallback,
         ),
       ),
+    );
+    if (zoom) return frame;
+    return SizedBox.square(
+      dimension: size,
+      child: Center(child: frame),
     );
   }
 }

@@ -9,6 +9,7 @@ import 'package:unlabel/core/models/product_report.dart';
 import 'package:unlabel/core/storage/local_store.dart';
 import 'package:unlabel/features/scanner/presentation/product_info_page.dart';
 import 'package:unlabel/features/scanner/presentation/app_shell.dart';
+import 'package:unlabel/features/scanner/presentation/ui_components.dart';
 
 class _MemoryPreferences implements PreferencesAdapter {
   final values = <String, String>{};
@@ -42,6 +43,29 @@ Widget _app(ProductReport report, Brightness brightness) => MaterialApp(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('zoom frame follows the photo without forcing a square', (
+    tester,
+  ) async {
+    for (final shape in [2.25, .45, 1.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ProductPhotoFrame(
+                edge: 144,
+                name: 'Wrapper',
+                zoomUrl: 'https://example.test/wrapper',
+                child: AspectRatio(aspectRatio: shape),
+              ),
+            ),
+          ),
+        ),
+      );
+      final size = tester.getSize(find.byType(ExpandableProductPhoto));
+      expect(size.aspectRatio, closeTo(shape, .001));
+      expect(size.longestSide, closeTo(144, .001));
+    }
+  });
   setUpAll(() async {
     for (final family in ['Manrope', 'Inter']) {
       final loader = FontLoader(family)
@@ -77,10 +101,12 @@ void main() {
       expect(nutrition.width, greaterThan(0));
       expect(claims.width, greaterThan(0));
       expect(ingredients.width, greaterThan(0));
-      final first = tester.getRect(find.byKey(const Key('nutrition-energy')));
-      final third = tester.getRect(find.byKey(const Key('nutrition-protein')));
-      final fourth = tester.getRect(find.byKey(const Key('nutrition-fat')));
-      expect(third.top, greaterThan(first.top));
+      final energy = tester.getRect(find.byKey(const Key('nutrition-energy')));
+      final protein = tester.getRect(
+        find.byKey(const Key('nutrition-protein')),
+      );
+      final fat = tester.getRect(find.byKey(const Key('nutrition-fat')));
+      expect(fat.top, greaterThanOrEqualTo(energy.bottom));
       if (width == 390) {
         expect(
           tester
@@ -90,7 +116,11 @@ void main() {
           reason: 'The phone overview stays compact at default text size.',
         );
       }
-      expect(fourth.top, greaterThanOrEqualTo(third.bottom));
+      expect(
+        protein.top,
+        greaterThanOrEqualTo(fat.bottom),
+        reason: 'Nutrients with concentration bands precede unbanded rows.',
+      );
       expect(find.text('Total sugars'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

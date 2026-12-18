@@ -11,6 +11,7 @@ import '../../../core/network/unlabel_repository.dart';
 import '../../../core/storage/local_store.dart';
 import 'product_results_layout.dart';
 import 'nutrition_chart.dart';
+import 'sugar_cubes.dart';
 import 'ingredient_guide.dart';
 import 'label_studio_layout.dart';
 import 'report_presentation.dart';

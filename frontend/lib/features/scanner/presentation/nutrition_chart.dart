@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/models/nutrient_level.dart';
+import 'sugar_cubes.dart';
 
 /// Draws one table at a time. Each bar is an amount in grams, never a
 /// percentage of daily intake. The full declaration stays in the report.
@@ -9,23 +10,24 @@ class NutritionChart extends StatelessWidget {
     required this.rows,
     required this.basis,
     this.showLevels = true,
+    this.showCubes = true,
     super.key,
   });
 
   final List<Map<String, dynamic>> rows;
   final String basis;
-  final bool showLevels;
+  final bool showLevels, showCubes;
 
   static const _labels = {
     'energy': 'Energy',
-    'carbohydrates': 'Carbohydrates',
-    'carbohydrates_total': 'Total carbs',
+    'sugars': 'Total sugars',
     'protein': 'Protein',
     'fat': 'Total fat',
-    'sugars': 'Total sugars',
     'saturated_fat': 'Saturated fat',
     'sodium': 'Sodium',
     'salt': 'Salt',
+    'carbohydrates': 'Carbohydrates',
+    'carbohydrates_total': 'Total carbs',
     'fibre': 'Fibre',
     'added_sugars': 'Added sugars',
     'trans_fat': 'Trans fat',
@@ -84,6 +86,25 @@ class NutritionChart extends StatelessWidget {
         if (reference != null) levels[item] = reference;
       }
     }
+    // Keep the clearest concentration signals in the first viewport.
+    final ordered = [
+      for (final band in [
+        NutrientLevel.high,
+        NutrientLevel.medium,
+        NutrientLevel.low,
+        null,
+      ])
+        ...values.where((item) => levels[item]?.level == band),
+    ];
+    final sugars = values
+        .where((a) => a.id == 'sugars' && a.plottable)
+        .firstOrNull;
+    final drawCubes =
+        showCubes &&
+        showLevels &&
+        sugars != null &&
+        !base.contains('unknown') &&
+        base.startsWith('per ');
     final bars = values.where(
       (a) => a.plottable && !basis.toLowerCase().contains('unknown'),
     );
@@ -109,73 +130,80 @@ class NutritionChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 8,
-          children: [
-            if (energy != null)
-              Row(
-                key: const Key('nutrition-energy'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: theme.brightness == Brightness.light
-                          ? const Color(0xffffefd9)
-                          : const Color(0xff493327),
-                      borderRadius: BorderRadius.circular(14),
+        if (drawCubes) ...[
+          SugarCubes(grams: sugars.value.toDouble(), basis: basis),
+          if (energy != null) const SizedBox(height: 12),
+        ],
+        if (energy != null || !drawCubes)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              if (energy != null)
+                Row(
+                  key: const Key('nutrition-energy'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: theme.brightness == Brightness.light
+                            ? const Color(0xffffefd9)
+                            : const Color(0xff493327),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 26,
+                        color: theme.brightness == Brightness.light
+                            ? const Color(0xffa5480b)
+                            : const Color(0xffffbd75),
+                      ),
                     ),
-                    child: Icon(
-                      Icons.local_fire_department_rounded,
-                      size: 26,
-                      color: theme.brightness == Brightness.light
-                          ? const Color(0xffa5480b)
-                          : const Color(0xffffbd75),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(energy.label, style: style),
-                        Text(
-                          energy.display,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontSize: 23,
-                            fontWeight: FontWeight.w800,
-                            height: 1.22,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(energy.label, style: style),
+                          Text(
+                            energy.display,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w800,
+                              height: 1.22,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+              Text(
+                basis,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            Text(
-              basis,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: colors.primary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
+            ],
+          ),
         if (amounts.isEmpty)
           const Padding(
             padding: EdgeInsets.only(top: 10),
             child: Text('See the individual rows below.'),
           ),
         if (values.isNotEmpty) const Divider(height: 28),
-        for (final item in values)
+        for (final item in ordered)
           Padding(
             key: ValueKey('nutrition-${item.id}'),
-            padding: EdgeInsets.only(bottom: item == values.last ? 0 : 13),
+            padding: EdgeInsets.only(bottom: item == ordered.last ? 0 : 13),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

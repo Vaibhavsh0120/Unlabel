@@ -395,6 +395,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Nutrition · 140 g reference'), findsOneWidget);
+      expect(find.text('About half a sugar cube'), findsOneWidget);
       expect(find.text('Ingredients · 140 g reference'), findsOneWidget);
       expect(
         find.textContaining('Different barcode · 8906090573658'),
@@ -447,6 +448,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Printed on the wrapper'), findsOneWidget);
+    expect(find.text('About 9.6 sugar cubes'), findsOneWidget);
     expect(find.text('Retailer nutrition · 55.8 g'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

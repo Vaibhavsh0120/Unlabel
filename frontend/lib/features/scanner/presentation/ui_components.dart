@@ -44,15 +44,54 @@ class CornerArtwork extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: animate
                 ? DepthArtwork(
-                    scene: asset.endsWith('sugar-cubes.webp')
-                        ? ArtworkScene.sugar
-                        : asset.contains('/insights/')
+                    scene: asset.contains('/insights/')
                         ? ArtworkScene.insight
                         : ArtworkScene.library,
                     child: illustration,
                   )
                 : illustration,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keep the text column stable, but let the clip and zoom affordance hug the
+/// actual photo. A tight square would letterbox wide packets and tall bottles.
+class ProductPhotoFrame extends StatelessWidget {
+  const ProductPhotoFrame({
+    required this.edge,
+    required this.name,
+    required this.child,
+    this.zoomUrl,
+    super.key,
+  });
+
+  final double edge;
+  final String name;
+  final String? zoomUrl;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final clipped = ClipRRect(
+      borderRadius: BorderRadius.circular(edge < 100 ? 8 : 12),
+      child: child,
+    );
+    return SizedBox(
+      width: edge,
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: edge),
+          child: zoomUrl == null
+              ? clipped
+              : ExpandableProductPhoto(
+                  name: name,
+                  url: zoomUrl!,
+                  child: clipped,
+                ),
         ),
       ),
     );
@@ -101,25 +140,15 @@ class ExpandableProductPhoto extends StatelessWidget {
               ),
             ),
             Flexible(
-              child: ColoredBox(
-                color: Colors.white,
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: InteractiveViewer(
-                    maxScale: 4,
-                    child: Image.network(
-                      url,
-                      fit: BoxFit.contain,
-                      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-                      semanticLabel: name,
-                      errorBuilder: (_, _, _) => const Center(
-                        child: Text(
-                          'Photo unavailable',
-                          style: TextStyle(color: Colors.black87),
-                        ),
-                      ),
-                    ),
-                  ),
+              child: InteractiveViewer(
+                maxScale: 4,
+                child: Image.network(
+                  url,
+                  fit: BoxFit.contain,
+                  webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                  semanticLabel: name,
+                  errorBuilder: (_, _, _) =>
+                      const Center(child: Text('Photo unavailable')),
                 ),
               ),
             ),
@@ -137,23 +166,24 @@ class ExpandableProductPhoto extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       onTap: () => _show(context),
       child: Stack(
+        clipBehavior: Clip.none,
         children: [
           child,
           Positioned(
-            right: 4,
-            bottom: 4,
+            right: -3,
+            bottom: -3,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: const Color(0xeef5fbf8),
+                color: const Color(0xe6094037),
                 shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xffdcebe5)),
+                border: Border.all(color: const Color(0x8078efd2)),
               ),
               child: const Padding(
                 padding: EdgeInsets.all(5),
                 child: Icon(
                   Icons.zoom_in_rounded,
                   size: 17,
-                  color: Color(0xff155b4b),
+                  color: Color(0xffe0fff6),
                 ),
               ),
             ),

@@ -91,13 +91,12 @@ class _PackOptionsState extends State<_PackOptions> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (widget.selectCurrent) ...[
+            if (widget.selectCurrent && product.wrapperRows.isEmpty) ...[
               Text('Choose your pack', style: theme.textTheme.titleMedium),
               const SizedBox(height: 6),
               Row(
                 children: [
-                  if (product.imageUrl != null &&
-                      product.wrapperRows.isEmpty) ...[
+                  if (product.imageUrl != null) ...[
                     SizedBox.square(
                       dimension: 84,
                       child: Image.network(
@@ -119,7 +118,9 @@ class _PackOptionsState extends State<_PackOptions> {
                 ],
               ),
             ],
-            if (notice is String)
+            if (notice is String &&
+                product.wrapperRows.isEmpty &&
+                product.referencePack == null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Text(notice, style: theme.textTheme.bodyMedium),

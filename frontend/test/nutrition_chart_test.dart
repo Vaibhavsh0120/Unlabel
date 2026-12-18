@@ -2,10 +2,69 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:unlabel/core/models/nutrient_level.dart';
 import 'package:unlabel/features/scanner/presentation/nutrition_chart.dart';
+import 'package:unlabel/features/scanner/presentation/sugar_cubes.dart';
 import 'package:unlabel/features/scanner/presentation/ingredient_guide.dart';
 import 'package:unlabel/features/scanner/presentation/label_studio_layout.dart';
 
 void main() {
+  testWidgets(
+    'cube graphic tracks only qualified total sugar on a known basis',
+    (tester) async {
+      Future<void> show(
+        num? grams, {
+        String basis = 'Per 100 g',
+        String qualifier = 'exact',
+        String nutrient = 'sugars',
+      }) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: NutritionChart(
+                  basis: basis,
+                  rows: [
+                    {
+                      'nutrient': nutrient,
+                      'value': grams,
+                      'unit': 'g',
+                      'qualifier': qualifier,
+                    },
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final graphic = find.byKey(const Key('sugar-cube-graphic'));
+      for (final grams in [2.0, 4.0, 12.0, 38.4]) {
+        await show(grams, qualifier: 'approximate');
+        final painter =
+            tester.widget<CustomPaint>(graphic).painter as SugarCubePainter;
+        expect(painter.count, closeTo(grams / 4, .0001));
+        expect(painter.progress, 1);
+        expect(
+          tester.getTopLeft(graphic).dy,
+          lessThan(tester.getTopLeft(find.text('Total sugars')).dy),
+        );
+      }
+      expect(find.text('About 9.6 sugar cubes'), findsOneWidget);
+      await show(0);
+      expect(find.text('0 sugar cubes'), findsOneWidget);
+      expect(graphic, findsNothing);
+      await show(12, nutrient: 'added_sugars');
+      expect(graphic, findsNothing);
+      await show(12, qualifier: 'less_than');
+      expect(graphic, findsNothing);
+      await show(12, basis: 'Basis unknown');
+      expect(graphic, findsNothing);
+      await show(null);
+      expect(find.byType(SugarCubes), findsNothing);
+    },
+  );
+
   test('UK 100 g and 100 ml concentration bands respect both boundaries', () {
     for (final entry in [
       ('fat', 3, 17.5, 1.5, 8.75),

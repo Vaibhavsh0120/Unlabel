@@ -134,7 +134,7 @@ class _ResearchContent extends StatelessWidget with _ListingText {
                 NutritionChart(rows: wrapper, basis: 'Per 100 g'),
                 const SizedBox(height: 10),
                 Text(
-                  'Partial panel · ${wrapper.length} visible values. The retailer lists different amounts.',
+                  'Partial wrapper · retailer values differ.',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -148,10 +148,9 @@ class _ResearchContent extends StatelessWidget with _ListingText {
                 ? 'Nutrition snapshot'
                 : 'Retailer nutrition · ${product.quantity}',
           ),
-          if (product.metadata['pack_family'] is String)
-            _PackOptions(product: product, repository: repository),
           ResultsSurface(
             child: NutritionChart(
+              showCubes: product.conflictFields.isEmpty && !hasConflict,
               rows: (product.tables.first['rows'] as List)
                   .map((row) => Map<String, dynamic>.from(row as Map))
                   .toList(),
@@ -161,6 +160,10 @@ class _ResearchContent extends StatelessWidget with _ListingText {
               ),
             ),
           ),
+          if (product.metadata['pack_family'] is String) ...[
+            const SizedBox(height: 12),
+            _PackOptions(product: product, repository: repository),
+          ],
           const StudioSectionTitle(
             StudioSection.nutrition,
             'Full nutrition tables',
@@ -179,7 +182,6 @@ class _ResearchContent extends StatelessWidget with _ListingText {
             'Reference unavailable. Check the label or try another pack size.',
           ),
         if (other != null) ...[
-          _ReferenceHeading(other),
           ResultsSurface(
             child: NutritionChart(
               rows: (other.tables.first['rows'] as List).cast<JsonMap>(),
@@ -189,7 +191,8 @@ class _ResearchContent extends StatelessWidget with _ListingText {
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          _ReferenceHeading(other),
         ],
         if (product.tables.isEmpty && product.metadata['pack_family'] is String)
           _PackOptions(product: product, repository: repository)
@@ -544,7 +547,7 @@ class _ReferenceHeading extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: Text(
-      'Different barcode · ${pack.barcode}. Check your pouch before using these figures or allergen details.',
+      'Different barcode · ${pack.barcode}. Check your pouch.',
       style: Theme.of(context).textTheme.bodySmall,
     ),
   );
